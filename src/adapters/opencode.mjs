@@ -110,7 +110,9 @@ function reduceParts(parts) {
           cmd: b.tool === "bash" ? redactText(String(inp.command || "").slice(0, 240)) : "",
           q: redactText(String(inp.query || inp.url || inp.pattern || "").slice(0, 200)),
         });
-        toolResults.push({ forId: b.callID || b.id, isError: b.state && b.state.status === "error", bytes: out });
+        // Only a finished call has a result; anything but "completed" failed.
+        const status = b.state && b.state.status;
+        if (status === "completed" || status === "error") toolResults.push({ forId: b.callID || b.id, isError: status !== "completed", bytes: out });
         break;
       }
       case "step-finish":
