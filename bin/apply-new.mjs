@@ -344,10 +344,12 @@ async function cmdSubmit() {
   let excessClaims = 0;
   let root = flag("root", join(homedir(), ".claude", "projects"));
   if (flag("project")) root = join(root, flag("project"));
-  if (existsSync(root)) {
-    // Re-derive from the SAME source mix the profile was generated from
-    // (see sourceFlags()'s comment for why this must never drift).
-    const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
+  // Re-derive from the SAME source mix the profile was generated from (see
+  // sourceFlags()'s comment for why this must never drift), whichever roots
+  // exist: a Codex-only candidate has no Claude Code folder.
+  const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
+  const sessionsRead = parsed.sessions.length;
+  if (sessionsRead) {
     const digest = buildDigest(parsed);
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
@@ -357,10 +359,10 @@ async function cmdSubmit() {
     excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);
   } else {
-    console.log(`  ~ no logs at ${root}, skipping log re-derivation (pass --root if they live elsewhere)`);
+    console.log(`  no session found in any source, so nothing can be re-derived (pass --root or a source root if your logs live elsewhere)`);
   }
   if (issues.length) {
-    console.log(`  The structured data does not match ${existsSync(root) ? "your logs / its own invariants" : "its own invariants"}:`);
+    console.log(`  The structured data does not match your logs / its own invariants:`);
     for (const i of issues) console.log(`    - ${i}`);
     if (excessClaims > 0) {
       // Claims exceed what the logs can prove now. Since normal use only ever
@@ -379,20 +381,23 @@ async function cmdSubmit() {
     console.log(`  structured data is internally consistent and matches your logs`);
   }
 
-  const blockers = submitBlockers({ issues, groundedness: g, force: has("force") });
+  const blockers = submitBlockers({ issues, groundedness: g, sessions: sessionsRead });
   const printBlockers = () => {
     for (const b of blockers) {
-      if (b.kind === "consistency") {
+      if (b.kind === "no-logs") {
+        console.error(`\nNo logs found to verify the profile against. Submission blocked.`);
+        console.error(`Run submit on the machine that generated the profile, with the same source flags.`);
+      } else if (b.kind === "consistency") {
         console.error(`\nConsistency check failed (${b.count} issue${b.count > 1 ? "s" : ""}). Submission blocked.`);
-        console.error(`Regenerate the profile (apply-new generate) or pass --force to bypass.`);
+        console.error(`Regenerate the profile (apply-new generate).`);
         console.error(`Note: the intake re-checks groundedness and these invariants server-side.`);
       } else if (b.kind === "groundedness-unscored") {
         console.error(`\nGroundedness could not be scored: the prose has too few checkable anchors for the screen to run. Submission blocked.`);
-        console.error(`Regenerate the profile (apply-new generate) or pass --force to bypass.`);
+        console.error(`Regenerate the profile (apply-new generate).`);
         console.error(`Note: the intake flags unscoreable prose server-side as well.`);
       } else if (b.kind === "groundedness-low") {
         console.error(`\nGroundedness is low (${b.score}%). Submission blocked.`);
-        console.error(`Regenerate the profile (apply-new generate) or pass --force to bypass.`);
+        console.error(`Regenerate the profile (apply-new generate).`);
       }
     }
   };
