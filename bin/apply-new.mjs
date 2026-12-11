@@ -39,7 +39,7 @@ import { computeFingerprint } from "../src/fingerprint.mjs";
 import { computeForensics } from "../src/forensics.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { enrichRepo, describeContextGaps } from "../src/enrich.mjs";
-import { generateNarrative, narrativeInputFor } from "../src/profile-llm.mjs";
+import { generateNarrative, narrativeInputFor, selectionDrift } from "../src/profile-llm.mjs";
 import { selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources } from "../src/profile.mjs";
 import { buildContact } from "../src/contact.mjs";
 import { submitProfile, buildPayload, readAttachment } from "../src/submit.mjs";
@@ -276,8 +276,7 @@ async function cmdFinalize() {
     for (const e of errors) console.error("  - " + e);
     process.exit(2);
   }
-  const { narrative } = await generateNarrative(selected, enrichments, {
-    overrideFile: narrativeFile,
+  const narrativeArgs = {
     trajectory,
     aiRelationship,
     agenticLiteracy,
@@ -285,7 +284,15 @@ async function cmdFinalize() {
     distribution,
     allProjects: projects,
     compactionSummaries: parsed.compactionSummaries,
-  });
+  };
+  const savedPath = join(out, "narrative-input.json");
+  const saved = existsSync(savedPath) ? JSON.parse(readFileSync(savedPath, "utf8")) : null;
+  const drift = selectionDrift(saved, narrativeInputFor(selected, enrichments, narrativeArgs));
+  if (drift) {
+    console.error(`\nThe narrative was written for another selection: ${drift}.`);
+    process.exit(2);
+  }
+  const { narrative } = await generateNarrative(selected, enrichments, { overrideFile: narrativeFile, ...narrativeArgs });
   writeProfile(out, assembleWithGroundedness({
     contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources,
     manifestHash: fingerprint.manifest.bundleHash,
