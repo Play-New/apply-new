@@ -8,7 +8,14 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
+
+// git with the folder as an argument, never through a shell: the folder name
+// comes from the logs. Bounded, so a slow or huge repository cannot hang a run.
+const git = (root, args, maxBuffer = 1024 * 1024) =>
+  execFileSync("git", ["-C", root, ...args], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, maxBuffer,
+  });
 
 function repoRoot(cwd) {
   const m = cwd.match(/^(.*\/(?:Github|github|repos?|Projects|src|code|dev|work)\/[^/]+)/);
@@ -63,9 +70,9 @@ export function enrichRepo(cwdRaw) {
 
   // What actually shipped (commit subjects), and recency.
   try {
-    out.commits = execSync(`git -C "${root}" log --pretty=%s -n 20`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    out.commits = git(root, ["log", "--pretty=%s", "-n", "20"])
       .split("\n").map((s) => s.trim()).filter(Boolean);
-    out.totalCommits = +execSync(`git -C "${root}" rev-list --count HEAD`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+    out.totalCommits = +git(root, ["rev-list", "--count", "HEAD"]).trim() || null;
   } catch {}
 
   // "Codified principles": lines ADDED over time to the project's doctrine
@@ -93,9 +100,10 @@ function collectAddedDoctrineLines(root) {
   const candidates = [];
   for (const file of ["CLAUDE.md", "README.md"]) {
     try {
-      const patch = execSync(
-        `git -C "${root}" log --reverse --pretty=format:"||COMMIT %ad" --date=short -p -50 -- "${file}"`,
-        { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
+      const patch = git(
+        root,
+        ["log", "--reverse", "--pretty=format:||COMMIT %ad", "--date=short", "-p", "-50", "--", file],
+        4 * 1024 * 1024,
       );
       if (!patch) continue;
       let date = null;

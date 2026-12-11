@@ -32,7 +32,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readClaudeCode } from "../src/adapters/claude-code.mjs";
 import { readAllSources } from "../src/sources.mjs";
 import { computeFingerprint } from "../src/fingerprint.mjs";
@@ -78,7 +78,7 @@ const flag = (n, d = null) => {
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d;
 };
 const has = (n) => argv.includes(`--${n}`);
-const tryGit = (k) => { try { return execSync(`git config ${k}`, { encoding: "utf8" }).trim() || null; } catch { return null; } };
+const tryGit = (k) => { try { return execFileSync("git", ["config", k], { encoding: "utf8", timeout: 10_000 }).trim() || null; } catch { return null; } };
 
 // The `sources` shape readAllSources() expects, read from CLI flags. Called
 // from TWO places (loadProfileInputs and the submit command) that must never
