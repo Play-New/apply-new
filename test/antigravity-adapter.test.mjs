@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 import { readAntigravity } from "../src/adapters/antigravity.mjs";
 
 const require = createRequire(import.meta.url);
@@ -48,7 +48,7 @@ test("user words, tool calls and the working folder", () => {
     const s = parsed.sessions[0];
     assert.equal(s.source, "antigravity");
     if (sqlite) {
-      assert.equal(s.cwdRaw, "/Users/dee/acme");
+      assert.equal(s.cwdRaw, fileURLToPath(pathToFileURL("/Users/dee/acme")));
       assert.match(s.cwdRedacted, /\/Users\/⟨user⟩\/acme$/);
     }
     assert.deepEqual(s.messages.map((m) => [m.role, m.textRedacted]), [["user", "fix the flaky login test"], ["assistant", "Reading the test."]]);
