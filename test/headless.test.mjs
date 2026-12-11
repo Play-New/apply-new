@@ -118,3 +118,22 @@ test("assembleProfile: a history with no human projects earns no verification-he
   const p = assembleProfile({ contact: { name: "X" }, projects: [], narrative: null, fingerprint: {}, forensics: {} });
   assert.equal(p.cognitive.tags.includes("verification-heavy"), false);
 });
+
+test("claude-code adapter: a summary request in one session does not capture the next session's reply", () => {
+  const root = mkdtempSync(join(tmpdir(), "cc-headless-flag-"));
+  const dir = join(root, "-Users-dee-proj");
+  mkdirSync(dir, { recursive: true });
+  const rec = (sid, entrypoint, type, content, n) => ({
+    sessionId: sid, entrypoint, cwd: "/Users/dee/proj", type, uuid: `${sid}-${n}`, parentUuid: null,
+    timestamp: `2026-05-01T10:00:0${n}.000Z`, message: { role: type, content },
+  });
+  writeFileSync(join(dir, "a-batch.jsonl"), JSON.stringify(rec("batch", "sdk-cli", "user", "Your task is to create a detailed summary of the conversation.", 1)) + "\n");
+  writeFileSync(join(dir, "b-human.jsonl"), JSON.stringify(rec("human", "cli", "assistant", [{ type: "text", text: "R".repeat(300) }], 2)) + "\n");
+  assert.deepEqual(readClaudeCode(root).compactionSummaries, []);
+});
+
+test("readAllSources: files that hold only headless sessions leave the file list", () => {
+  const root = claudeRoot([["s-cli", "cli"], ["h1", "sdk-cli"]]);
+  const parsed = readAllSources({ claudeRoot: root, sources: ONLY_CLAUDE });
+  assert.deepEqual(parsed.files.map((f) => f.relPath.split(/[\\/]/).pop()), ["s-cli.jsonl"]);
+});

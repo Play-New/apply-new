@@ -83,5 +83,10 @@ function setAsideHeadless(parsed) {
       sessions.push(s);
     }
   }
-  return { ...parsed, sessions, headless };
+  // A file read only for headless sessions leaves too: its malformed lines
+  // would otherwise weigh on the human log screen.
+  const human = new Set(sessions.flatMap((s) => s.files ?? []));
+  const setAside = new Set(parsed.sessions.filter((s) => s.headless).flatMap((s) => s.files ?? []));
+  const files = (parsed.files ?? []).filter((f) => human.has(f.relPath) || !setAside.has(f.relPath));
+  return { ...parsed, sessions, files, headless };
 }
