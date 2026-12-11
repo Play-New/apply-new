@@ -138,7 +138,7 @@ function cognitiveTags(projects, fingerprint) {
   if (avgRM > 2) tags.push("research-first");
   if ((fingerprint?.style?.medianPromptWords || 0) >= 25) tags.push("decomposer");
   if (totalDeleg >= 15) tags.push("orchestrator");
-  if (checks >= projects.length / 2) tags.push("verification-heavy");
+  if (projects.length && checks >= projects.length / 2) tags.push("verification-heavy");
   if (totalCommits > 20 && totalReverts / Math.max(totalCommits, 1) < 0.1) tags.push("risk-calibrated");
   return tags;
 }
@@ -158,9 +158,10 @@ const CAPTURE_LEVEL = { "claude-code": "full" };
 // window/counts stay lower bounds of the candidate's real activity, because
 // logs rotate and old sessions are pruned.
 export function summarizeSources(parsed) {
-  if (!parsed?.sessions?.length) return null;
+  const headless = parsed?.headless ?? {};
+  if (!parsed?.sessions?.length && !Object.keys(headless).length) return null;
   const by = new Map();
-  for (const s of parsed.sessions) {
+  for (const s of parsed?.sessions ?? []) {
     const key = s.source || "claude-code";
     const e = by.get(key) || { source: key, sessions: 0, from: null, to: null };
     e.sessions++;
@@ -169,6 +170,9 @@ export function summarizeSources(parsed) {
     if (from && (!e.from || from < e.from)) e.from = from;
     if (to && (!e.to || to > e.to)) e.to = to;
     by.set(key, e);
+  }
+  for (const key of Object.keys(headless)) {
+    if (!by.has(key)) by.set(key, { source: key, sessions: 0, from: null, to: null });
   }
   return [...by.values()].map((e) => ({
     source: e.source,
@@ -179,6 +183,9 @@ export function summarizeSources(parsed) {
     // opencode's sqlite db vs its partial JSON cache). mergeSources carries it
     // out of the adapters; null for sources with a single read path.
     backend: parsed.backends?.[e.source] ?? null,
+    // Optional: absent when the source had no headless runs, so older profiles
+    // keep their shape.
+    ...(headless[e.source] ? { headless: headless[e.source] } : {}),
   }));
 }
 
@@ -305,7 +312,7 @@ export function renderMarkdown(p) {
   L.push(`Log consistency screen: ${p.authenticity.score == null ? "n/a" : `${p.authenticity.score}/100`} (${p.authenticity.note})`);
   if (p.sources?.length) {
     const src = p.sources
-      .map((s) => `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${s.sessions} sessions read`)
+      .map((s) => `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${s.sessions} sessions read${s.headless ? `, ${s.headless} headless runs set aside` : ""}`)
       .join(" · ");
     L.push(`Sources: ${src}`);
     L.push(`Window and counts are lower bounds: logs rotate and old sessions are pruned.`);

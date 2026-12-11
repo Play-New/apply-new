@@ -119,7 +119,9 @@ export function readClaudeCode(root) {
   // session, the assistant reply is a dense self-portrait of how that work
   // went. We collect them here for the narrative step.
   const compactionSummaries = [];
-  let lastUserWasCompactionRequest = false;
+  // Per session: a request left open in one file must not capture the next
+  // session's first reply.
+  const awaitingSummary = new Set();
 
   for (const r of records) {
     const sid = r.sessionId;
@@ -133,6 +135,10 @@ export function readClaudeCode(root) {
         cwdRaw: r.cwd || "", // local-only, for repo enrichment; never sent in the bundle
 
         gitBranch: r.gitBranch,
+        // "cli" is a person at a terminal; "sdk-*" is a run started by code
+        // (the Agent SDK or `claude -p`). Older logs carry no entrypoint.
+        headless: false,
+        files: new Set(), // which log files hold this session, so headless-only files can be set aside
         cliVersions: new Set(),
         models: new Set(),
         messages: [],
@@ -142,7 +148,9 @@ export function readClaudeCode(root) {
       });
     }
     const s = sessions.get(sid);
+    s.files.add(r._file);
     if (r.version) s.cliVersions.add(r.version);
+    if (typeof r.entrypoint === "string" && r.entrypoint.startsWith("sdk-")) s.headless = true;
     if (r.timestamp) {
       if (!s.firstTs || r.timestamp < s.firstTs) s.firstTs = r.timestamp;
       if (!s.lastTs || r.timestamp > s.lastTs) s.lastTs = r.timestamp;
@@ -170,12 +178,12 @@ export function readClaudeCode(root) {
       // Catch compaction summaries: a user prompt that asks for a session
       // summary followed by the assistant's reply. Already redacted.
       if (r.type === "user" && /Your task is to create a detailed summary of the conversation/i.test(text)) {
-        lastUserWasCompactionRequest = true;
-      } else if (r.type === "assistant" && lastUserWasCompactionRequest) {
-        if (textRedacted.length > 200) compactionSummaries.push(textRedacted.slice(0, 3000));
-        lastUserWasCompactionRequest = false;
+        awaitingSummary.add(sid);
+      } else if (r.type === "assistant" && awaitingSummary.has(sid)) {
+        if (textRedacted.length > 200) compactionSummaries.push({ sid, text: textRedacted.slice(0, 3000) });
+        awaitingSummary.delete(sid);
       } else if (r.type === "user") {
-        lastUserWasCompactionRequest = false;
+        awaitingSummary.delete(sid);
       }
       s.messages.push({
         role: r.type,
@@ -206,6 +214,7 @@ export function readClaudeCode(root) {
   const sessionList = [...sessions.values()].map((s) => ({
     ...s,
     cliVersions: [...s.cliVersions],
+    files: [...s.files],
     models: [...s.models],
   }));
 
@@ -214,7 +223,10 @@ export function readClaudeCode(root) {
     root,
     files,
     sessions: sessionList,
-    compactionSummaries,
+    // A headless run's summary describes the pipeline, not the candidate.
+    compactionSummaries: compactionSummaries
+      .filter((c) => !sessions.get(c.sid)?.headless)
+      .map((c) => c.text),
     redaction: { hits: redactionHits, charsRemoved: redactedChars },
   };
 }

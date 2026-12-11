@@ -201,6 +201,17 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
     }
   }
 
+  // Headless runs set aside per source (opts.headless, from readAllSources):
+  // citable by the prose, so a hand-inflated count must not survive submit.
+  if (opts.headless) {
+    for (const s of profile?.sources ?? []) {
+      const derived = opts.headless[s.source] ?? 0;
+      if ((Number(s.headless) || 0) > derived) {
+        excess(`${s.source}: claims ${s.headless} headless runs, logs show ${derived}`);
+      }
+    }
+  }
+
   // Day-based intensity claims, same one-directional gate: pruning ages whole
   // days out of the logs, so the re-derived count can only be SMALLER than an
   // honest claim when sessions were pruned — and ongoing use only adds days.

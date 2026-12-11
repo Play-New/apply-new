@@ -65,5 +65,28 @@ export function readAllSources({ claudeRoot, sources }) {
     if (parsed.sessions.length) bundles.push(parsed);
   }
 
-  return bundles.length > 1 ? mergeSources(...bundles) : bundles[0];
+  return setAsideHeadless(bundles.length > 1 ? mergeSources(...bundles) : bundles[0]);
+}
+
+// Headless runs are pipelines, not a person at work: left in, a batch job
+// becomes most of the profile and drags every lens toward it. Generate and
+// submit both read through here, so the profile and its re-derivation see the
+// same split. What is set aside stays disclosed as a count per source.
+function setAsideHeadless(parsed) {
+  const headless = {};
+  const sessions = [];
+  for (const s of parsed.sessions) {
+    if (s.headless) {
+      const key = s.source || "claude-code";
+      headless[key] = (headless[key] ?? 0) + 1;
+    } else {
+      sessions.push(s);
+    }
+  }
+  // A file read only for headless sessions leaves too: its malformed lines
+  // would otherwise weigh on the human log screen.
+  const human = new Set(sessions.flatMap((s) => s.files ?? []));
+  const setAside = new Set(parsed.sessions.filter((s) => s.headless).flatMap((s) => s.files ?? []));
+  const files = (parsed.files ?? []).filter((f) => human.has(f.relPath) || !setAside.has(f.relPath));
+  return { ...parsed, sessions, files, headless };
 }
