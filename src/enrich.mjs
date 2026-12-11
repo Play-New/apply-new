@@ -17,11 +17,6 @@ const git = (root, args, maxBuffer = 1024 * 1024) =>
     encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, maxBuffer,
   });
 
-function repoRoot(cwd) {
-  const m = cwd.match(/^(.*\/(?:Github|github|repos?|Projects|src|code|dev|work)\/[^/]+)/);
-  return m ? m[1] : cwd;
-}
-
 // Find the dir that actually holds package.json (root, or a common monorepo app dir).
 function pkgDir(root) {
   if (existsSync(join(root, "package.json"))) return root;
@@ -44,11 +39,13 @@ const readMaybe = (p, cap = 1800) => {
   }
 };
 
-export function enrichRepo(cwdRaw) {
+// resolvedRoot: the repository the digest resolved for this product. Without
+// one, only the session's own folder is read, never a folder above it: that
+// may hold several repositories, and its children belong to other products.
+export function enrichRepo(cwdRaw, resolvedRoot = null) {
   const out = { found: false };
-  if (!cwdRaw) return out;
-  const root = repoRoot(cwdRaw);
-  if (!existsSync(root)) return out;
+  const root = resolvedRoot ?? (cwdRaw && existsSync(cwdRaw) ? cwdRaw : null);
+  if (!root || !existsSync(root)) return out;
   out.found = true;
   const dir = pkgDir(root);
 

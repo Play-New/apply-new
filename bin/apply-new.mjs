@@ -160,7 +160,7 @@ async function loadProfileInputs(out) {
   const selected = projects.filter((p) => p.selected);
   console.log(`      ${digest.projectCount} products, ${selected.length}${flag("top") ? "" : " (adaptive 3-5)"} representative: ${selected.map((p) => `${p.repo}[${p.type[0]}]`).join(", ")}`);
 
-  const enrichments = selected.map((p) => enrichRepo(p.cwdRaw));
+  const enrichments = selected.map((p) => enrichRepo(p.cwdRaw, p.root));
   const contextGap = describeContextGaps(enrichments);
   if (contextGap) console.error(`      note: ${contextGap}`);
   const trajectory = buildTrajectory(parsed);
