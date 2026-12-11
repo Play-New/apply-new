@@ -122,6 +122,20 @@ const COMMAND_RE = /\/\.claude\/commands?\/[^/]+\.md$/;
 const AGENT_RE = /\/\.claude\/agents?\/[^/]+\.md$/;
 const HOOK_RE = /\/\.claude\/(hooks?|settings)\.?(json|md)?$/;
 
+// Headless runs as orchestration: how many, from how many folders, and the
+// most open at one moment. A run ending as another starts is not parallel.
+function headlessOrchestration(runs = []) {
+  const events = [];
+  for (const r of runs) {
+    const a = Date.parse(r.from), b = Date.parse(r.to);
+    if (Number.isFinite(a) && Number.isFinite(b)) events.push([a, 1], [b, -1]);
+  }
+  events.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  let open = 0, peakParallel = 0;
+  for (const [, d] of events) peakParallel = Math.max(peakParallel, (open += d));
+  return { runs: runs.length, folders: new Set(runs.map((r) => r.folder).filter(Boolean)).size, peakParallel };
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────
 
 export function computeAgenticLiteracy(parsed) {
@@ -215,6 +229,7 @@ export function computeAgenticLiteracy(parsed) {
       customSkillsCommands: { distinct: customSlashSet.size, invocations: customSlashInvocations },
       publicMcp: { servers: publicMcpServers.size, calls: publicMcpCalls },
       customMcp: { servers: customMcpServers.size, tools: customMcpTools.size, calls: customMcpCalls },
+      headlessRuns: headlessOrchestration(parsed.headlessRuns),
     },
     builds: {
       skillsAuthored: skillsAuthored.size,
