@@ -10,11 +10,6 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
-function repoRoot(cwd) {
-  const m = cwd.match(/^(.*\/(?:Github|github|repos?|Projects|src|code|dev|work)\/[^/]+)/);
-  return m ? m[1] : cwd;
-}
-
 // Find the dir that actually holds package.json (root, or a common monorepo app dir).
 function pkgDir(root) {
   if (existsSync(join(root, "package.json"))) return root;
@@ -37,13 +32,13 @@ const readMaybe = (p, cap = 1800) => {
   }
 };
 
-// root: the repository the digest resolved for this product, when it did; the
-// path regex alone can land on the folder that holds several repositories.
+// resolvedRoot: the repository the digest resolved for this product. Without
+// one, only the session's own folder is read, never a folder above it: that
+// may hold several repositories, and its children belong to other products.
 export function enrichRepo(cwdRaw, resolvedRoot = null) {
   const out = { found: false };
-  if (!cwdRaw && !resolvedRoot) return out;
-  const root = resolvedRoot ?? repoRoot(cwdRaw);
-  if (!existsSync(root)) return out;
+  const root = resolvedRoot ?? (cwdRaw && existsSync(cwdRaw) ? cwdRaw : null);
+  if (!root || !existsSync(root)) return out;
   out.found = true;
   const dir = pkgDir(root);
 

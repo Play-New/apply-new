@@ -122,10 +122,37 @@ export function submitBlockers({ issues = [], groundedness = null, force = false
 // .timezone })) — never the machine zone, or a candidate who generated with
 // --tz Europe/Rome and submits from a CI box would be flagged for the bucketing
 // difference, not for any real excess.
+// Two repositories may share a folder name, and so a label. A claim under that
+// label is checked against the sum of every product carrying it: the gate is
+// one-directional, so a sum keeps it sound and keeps labels stable when a
+// second repository with the same name appears.
+function byLabel(digestProjects) {
+  const out = new Map();
+  for (const p of digestProjects ?? []) {
+    const d = out.get(p.repo);
+    if (!d) {
+      out.set(p.repo, structuredClone(p));
+      continue;
+    }
+    d.sessions = (d.sessions || 0) + (p.sessions || 0);
+    d.landing = { ...d.landing, commits: (d.landing?.commits || 0) + (p.landing?.commits || 0) };
+    const a = d.orchestration, b = p.orchestration;
+    if (a && b) {
+      a.dispatchCommands = (a.dispatchCommands || 0) + (b.dispatchCommands || 0);
+      a.delegation = (a.delegation || 0) + (b.delegation || 0);
+      for (const [tool, n] of Object.entries(b.tools ?? {})) a.tools[tool] = (a.tools[tool] || 0) + n;
+      if (b.toolOverlap === true) a.toolOverlap = true;
+    } else if (b) {
+      d.orchestration = structuredClone(b);
+    }
+  }
+  return out;
+}
+
 export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   const issues = [];
   const warnings = [];
-  const byRepo = new Map((digestProjects ?? []).map((p) => [p.repo, p]));
+  const byRepo = byLabel(digestProjects);
 
   // The gate is one-directional: claims must not EXCEED the logs. Ongoing use
   // only grows the logs, so excess claims have exactly two causes — the logs

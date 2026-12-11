@@ -114,21 +114,6 @@ const outDir = () => {
   return out;
 };
 
-// The folder-to-product map the digest resolved, kept in out/ (local only: it
-// holds raw paths). Re-used on every later run, so a worktree removed after
-// generation keeps its product and submit re-derives the same projects.
-const productsFile = (out) => join(out, "products.json");
-function loadProducts(out) {
-  try {
-    return JSON.parse(readFileSync(productsFile(out), "utf8"));
-  } catch {
-    return {};
-  }
-}
-function saveProducts(out, products) {
-  writeFileSync(productsFile(out), JSON.stringify(products, null, 2) + "\n");
-}
-
 async function loadProfileInputs(out) {
   let root = flag("root", join(homedir(), ".claude", "projects"));
   if (flag("project")) root = join(root, flag("project"));
@@ -167,8 +152,7 @@ async function loadProfileInputs(out) {
   const forensics = computeForensics(parsed);
 
   console.log(`[3/5] Deep digest + per-repo clustering (PII redacted: ${parsed.redaction.hits}) ...`);
-  const digest = buildDigest(parsed, { products: loadProducts(out) });
-  saveProducts(out, digest.products);
+  const digest = buildDigest(parsed);
   const projects = selectRepresentatives(digest.projects, flag("top") ? +flag("top") : "auto");
   const selected = projects.filter((p) => p.selected);
   console.log(`      ${digest.projectCount} products, ${selected.length}${flag("top") ? "" : " (adaptive 3-5)"} representative: ${selected.map((p) => `${p.repo}[${p.type[0]}]`).join(", ")}`);
@@ -362,7 +346,7 @@ async function cmdSubmit() {
     // Re-derive from the SAME source mix the profile was generated from
     // (see sourceFlags()'s comment for why this must never drift).
     const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
-    const digest = buildDigest(parsed, { products: loadProducts(outDir()) });
+    const digest = buildDigest(parsed);
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
     const intensity = computeIntensity(parsed, { tz: profile.intensity?.timezone || DEFAULT_TZ });

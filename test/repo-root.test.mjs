@@ -3,7 +3,7 @@
 // ~/Projects/Work/globex both became "Work", and every linked worktree under
 // ~/Projects/_worktrees became "_worktrees". When the folder still exists, the
 // product is its main repository; otherwise the regex stays. The resolution is
-// kept in a local map so a worktree removed after generation keeps its product.
+// Two repositories may share a label; submit checks claims against their sum.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { resolveProduct, buildDigest } from "../src/digest.mjs";
 import { enrichRepo } from "../src/enrich.mjs";
+import { assessAgainstLogs } from "../src/consistency.mjs";
 
 // resolveProduct tests can live under the OS temp dir.
 const base = mkdtempSync(join(tmpdir(), "repo-root-"));
@@ -95,9 +96,17 @@ const sess = (cwd, paths = []) => ({
 });
 const labels = (d) => d.projects.map((p) => `${p.repo}:${p.sessions}`).sort();
 
-test("buildDigest: two repositories with one folder name stay two products, told apart by their parent", () => {
-  const d = buildDigest({ sessions: [sess(L.apiA), sess(L.apiB)] });
-  assert.deepEqual(labels(d), ["Personal/api:1", "Work/api:1"]);
+test("buildDigest: two repositories with one folder name stay two products under one label", () => {
+  const d = buildDigest({ sessions: [sess(L.apiA), sess(L.apiA), sess(L.apiB)] });
+  assert.deepEqual(labels(d), ["api:1", "api:2"]);
+});
+
+test("submit: a claim under a shared label is checked against the sum of its products", () => {
+  const d = buildDigest({ sessions: [sess(L.apiA), sess(L.apiA), sess(L.apiB)] });
+  const claim = (n) => assessAgainstLogs({ volume: {}, projects: [{ id: "p1", repoLabel: "api", sessions: n }] }, d.projects);
+  assert.equal(claim(2).excessClaims, 0, "a profile made before the second api appeared still passes");
+  assert.equal(claim(3).excessClaims, 0);
+  assert.equal(claim(4).excessClaims, 1);
 });
 
 test("buildDigest: a worktree's edits count as code areas of its repository", () => {
@@ -106,17 +115,28 @@ test("buildDigest: a worktree's edits count as code areas of its repository", ()
   assert.ok(Object.keys(d.projects[0].topAreas).some((a) => a.includes("billing")), JSON.stringify(d.projects[0].topAreas));
 });
 
-test("buildDigest: the product map keeps a removed worktree in its repository", () => {
-  const gone = join(L.home, "Projects", "_worktrees", "acme-old");
-  const first = buildDigest({ sessions: [sess(L.acme)] });
-  const products = { ...first.products, [gone]: first.products[L.acme] };
-  const later = buildDigest({ sessions: [sess(L.acme), sess(gone)] }, { products });
-  assert.deepEqual(labels(later), ["acme:2"]);
+test("buildDigest: a path elsewhere that merely contains the checkout's name is no code area", () => {
+  const d = buildDigest({ sessions: [sess(L.wt, [join(L.home, "elsewhere", "acme-fix", "secrets", "schema.ts")])] });
+  assert.deepEqual(d.projects[0].topAreas, {});
+});
+
+test("buildDigest: a path relative to the checkout is a code area", () => {
+  const s = sess(L.acme);
+  s.messages[0].toolUses = [{ name: "Edit", path: "./src/billing/a.ts", cmd: "", q: "" }];
+  const d = buildDigest({ sessions: [s] });
+  assert.ok(Object.keys(d.projects[0].topAreas).some((a) => a.includes("billing")), JSON.stringify(d.projects[0].topAreas));
 });
 
 test("buildDigest: each project carries its resolved root for local enrichment", () => {
   const d = buildDigest({ sessions: [sess(join(L.acme, "apps", "web"))] });
   assert.equal(d.projects[0].root, L.acme);
+});
+
+test("enrichRepo: a folder that no longer exists reads nothing, not a sibling", () => {
+  writeFileSync(join(L.globex, "README.md"), "GLOBEX README");
+  writeFileSync(join(L.globex, "package.json"), JSON.stringify({ name: "globex" }));
+  const e = enrichRepo(join(L.home, "Projects", "Work", "deleted"), null);
+  assert.equal(e.found, false);
 });
 
 test("enrichRepo: reads the resolved repository, never a sibling under the same folder", () => {

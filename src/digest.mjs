@@ -7,7 +7,7 @@
 // keyed by repo, so worktrees of one product collapse into one project.
 
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
-import { join, dirname, basename, resolve } from "node:path";
+import { join, dirname, basename, resolve, relative } from "node:path";
 import { redactText } from "./redact.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
@@ -36,7 +36,19 @@ function repoKey(cwd) {
 function toArea(path, key) {
   const i = path.indexOf("/" + key + "/");
   if (i < 0) return null;
-  let parts = path.slice(i + key.length + 2).split("/").filter(Boolean);
+  return areaOf(path.slice(i + key.length + 2));
+}
+
+// The same cut for a session whose checkout is known: a path inside the
+// checkout, or one relative to it. Anything else is not this product's code.
+function toAreaIn(path, checkout) {
+  if (path.startsWith(checkout + "/")) return areaOf(path.slice(checkout.length + 1));
+  if (!path.startsWith("/") && !/^[A-Za-z]:\//.test(path)) return areaOf(path.replace(/^\.\//, ""));
+  return null;
+}
+
+function areaOf(rel) {
+  let parts = rel.split("/").filter(Boolean);
   if (parts.length > 1 && /(-(app|web|api|server|client))$|^(apps|packages|src|web|app)$/.test(parts[0])) {
     parts = parts.slice(1);
   }
@@ -131,12 +143,13 @@ function mainRepoRoot(root) {
 
 // The product a session belongs to: the main repository it ran in, while its
 // folder still exists on this machine; otherwise the path-based guess.
-//   id     private clustering key (the main repository's path; local only)
-//   label  the name shown to the candidate and sent to the narrative model,
-//          redacted because it comes from the raw path
-//   parent the parent folder's name, to tell apart two repositories with one name
-//   anchor the checkout folder's name, where file paths are cut into code areas
-//   root   the main repository's path, for local enrichment
+//   id       private clustering key (the main repository's path; local only)
+//   label    the repository's folder name, redacted because it comes from the
+//            raw path. Two repositories may share one: they stay two products
+//            with one label, and submit checks claims against their sum.
+//   checkout the session's checkout as a redacted path, where file paths are
+//            cut into code areas
+//   root     the main repository's path, for local enrichment and stack
 export function resolveProduct(cwdRaw, cwdRedacted) {
   const checkout = cwdRaw && existsSync(cwdRaw) ? gitRoot(cwdRaw) : null;
   if (checkout) {
@@ -146,16 +159,19 @@ export function resolveProduct(cwdRaw, cwdRedacted) {
     } catch {
       // An unreadable .git file: the worktree folder is still a fair name.
     }
+    // cwdRedacted is cwdRaw redacted: drop as many trailing folders as the
+    // session sat below its checkout.
+    const below = relative(checkout, cwdRaw).split(/[\\/]/).filter(Boolean).length;
+    const segs = (cwdRedacted || "").split("/");
     return {
       id: `git:${main}`,
       label: redactText(basename(main)) || "unknown",
-      parent: redactText(basename(dirname(main))),
-      anchor: redactText(basename(checkout)),
+      checkout: cwdRedacted ? segs.slice(0, segs.length - below).join("/") : null,
       root: main,
     };
   }
   const key = repoKey(cwdRedacted || cwdRaw || "");
-  return { id: `path:${key}`, label: key, parent: "", anchor: key, root: null };
+  return { id: `path:${key}`, label: key, checkout: null, root: null };
 }
 
 function listDirs(parent) {
@@ -199,10 +215,11 @@ function workspaceDepNames(root) {
 // Merge the two evidence streams into one deduped stack list. Exported so it can
 // be unit-tested against an on-disk fixture directly (buildDigest applies the
 // ephemeral-path filter, which would drop a fixture created under /tmp).
-export function detectStack({ cwdRaw, exts, cmdsText }) {
+export function detectStack({ cwdRaw, root = null, exts, cmdsText }) {
   const labels = new Set();
-  if (cwdRaw && existsSync(cwdRaw)) {
-    for (const name of workspaceDepNames(findRepoRoot(cwdRaw))) {
+  const dir = root ?? (cwdRaw && existsSync(cwdRaw) ? findRepoRoot(cwdRaw) : null);
+  if (dir) {
+    for (const name of workspaceDepNames(dir)) {
       for (const [re, l] of DEP_LABELS) if (re.test(name)) labels.add(l);
     }
   }
@@ -395,22 +412,19 @@ function countDispatch(cmds) {
   return n;
 }
 
-// opts.products: { [cwd]: resolveProduct result } saved by an earlier run. A
-// folder resolved once keeps that product, so removing a worktree between
-// generate and submit does not move its sessions. The digest returns the map
-// it used, extended with every folder it resolved.
-export function buildDigest(parsed, opts = {}) {
+export function buildDigest(parsed) {
   const byRepo = new Map();
-  const products = { ...(opts.products ?? {}) };
+  const products = new Map();
 
   for (const s of parsed.sessions) {
     const cwd = s.cwdRaw || s.cwdRedacted || "";
     if (isEphemeral(cwd)) continue;
-    const product = (products[cwd] ??= resolveProduct(s.cwdRaw, s.cwdRedacted));
+    if (!products.has(cwd)) products.set(cwd, resolveProduct(s.cwdRaw, s.cwdRedacted));
+    const product = products.get(cwd);
     const key = product.id;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
-        repo: product.label, parent: product.parent, root: product.root,
+        repo: product.label, root: product.root,
         cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
         delegation: 0, planning: 0, firstTs: null, lastTs: null,
@@ -443,7 +457,7 @@ export function buildDigest(parsed, opts = {}) {
         p.toolHist[u.name] = (p.toolHist[u.name] || 0) + 1;
         if (DELEGATION.has(u.name)) p.delegation++;
         if (PLANNING.has(u.name)) p.planning++;
-        const area = u.path ? toArea(u.path, product.anchor) : null;
+        const area = !u.path ? null : product.checkout ? toAreaIn(u.path, product.checkout) : toArea(u.path, product.label);
         if (area) p.areas[area] = (p.areas[area] || 0) + 1;
         if (u.path) { const e = fileExt(u.path); if (e) p.exts[e] = (p.exts[e] || 0) + 1; }
         if (u.cmd) p.cmds.push(u.cmd);
@@ -451,12 +465,6 @@ export function buildDigest(parsed, opts = {}) {
       }
     }
   }
-
-  // Two repositories with one folder name stay two products: each label
-  // shared by more than one product takes its parent folder.
-  const seen = {};
-  for (const p of byRepo.values()) seen[p.repo] = (seen[p.repo] ?? 0) + 1;
-  for (const p of byRepo.values()) if (seen[p.repo] > 1 && p.parent) p.repo = `${p.parent}/${p.repo}`;
 
   const projects = [...byRepo.values()]
     .sort((a, b) => b.sessions - a.sessions)
@@ -502,7 +510,7 @@ export function buildDigest(parsed, opts = {}) {
         // Code-volume signal for representative selection (edits/writes landed).
         mutations,
         topAreas: Object.fromEntries(topAreas),
-        tech: detectStack({ cwdRaw, exts: p.exts, cmdsText }),
+        tech: detectStack({ cwdRaw, root: p.root, exts: p.exts, cmdsText }),
         landing: {
           checksRun: /eslint|tsc|typecheck|playwright|npm (run )?build|pnpm build|npm test|pnpm test/i.test(cmdsText),
           commits, reverts,
@@ -542,7 +550,7 @@ export function buildDigest(parsed, opts = {}) {
       };
     });
 
-  return { source: parsed.source, projectCount: projects.length, projects, products };
+  return { source: parsed.source, projectCount: projects.length, projects };
 }
 
 function samplePrompts(prompts, max = 8, cap = 300) {
