@@ -536,7 +536,7 @@ test("tool.call: display.kind file_io/command wins over args; args is the fallba
       // FetchURL -> WebFetch
       toolCallRec(T(2), "0", 1, { toolCallId: "c7", name: "FetchURL", args: { url: "https://example.com" } }),
       // unknown MCP-shaped name -> fallbackToolName
-      toolCallRec(T(2), "0", 1, { toolCallId: "c8", name: "myserver_mytool", args: {} }),
+      toolCallRec(T(2), "0", 1, { toolCallId: "c8", name: "myserver__mytool", args: {} }),
       stepEnd(T(3), "0", 1, { inputOther: 1, output: 1, inputCacheRead: 0, inputCacheCreation: 0 }),
     ]);
 

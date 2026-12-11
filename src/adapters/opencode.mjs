@@ -75,8 +75,10 @@ const TOOL_MAP = {
 function mapTool(name) {
   if (!name) return name;
   if (TOOL_MAP[name]) return TOOL_MAP[name];
-  // Anything else falls through to the fallback shared with every other
-  // adapter (see tool-vocab.mjs for why it's shared, not reimplemented here).
+  // OpenCode logs an MCP tool as server_tool, so here a single underscore does
+  // mark one; anything else goes through the shared fallback.
+  const us = name.indexOf("_");
+  if (!name.startsWith("mcp__") && !name.includes("__") && us > 0) return `mcp__${name.slice(0, us)}__${name.slice(us + 1)}`;
   return fallbackToolName(name);
 }
 

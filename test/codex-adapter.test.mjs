@@ -418,7 +418,7 @@ test("tool mapping: exec_command/shell_command -> Bash, update_plan -> TodoWrite
         rec("response_item", { type: "function_call_output", call_id: "c3", output: "ok" }, T(8)),
         rec("response_item", { type: "function_call", name: "request_user_input", arguments: JSON.stringify({ questions: [{ id: "q1", question: "Which approach?" }] }), call_id: "c4" }, T(9)),
         rec("response_item", { type: "function_call_output", call_id: "c4", output: "ok" }, T(10)),
-        rec("response_item", { type: "function_call", name: "myserver_mytool", arguments: JSON.stringify({}), call_id: "c5" }, T(11)),
+        rec("response_item", { type: "function_call", name: "myserver__mytool", arguments: JSON.stringify({}), call_id: "c5" }, T(11)),
         rec("response_item", { type: "function_call_output", call_id: "c5", output: "ok" }, T(12)),
         rec("event_msg", { type: "web_search_call", call_id: "c6", action: { type: "search", query: "how to redact secrets" } }, T(13)),
         rec("event_msg", { type: "web_search_call", action: { type: "search", query: "no call id here" } }, T(14)),
