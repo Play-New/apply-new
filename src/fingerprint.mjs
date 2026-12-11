@@ -5,6 +5,7 @@
 // and the verifier (a sudden discontinuity in this texture across sessions is
 // itself a signal). The manifest pins the raw bytes so the bundle can't be
 // edited after generation without the hashes diverging.
+import { median } from "./stats.mjs";
 
 import { createHash } from "node:crypto";
 import { activeDayKeys, dayKeyFor, DEFAULT_TZ } from "./days.mjs";
@@ -17,7 +18,6 @@ function percentile(sorted, p) {
   const i = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
   return sorted[i];
 }
-const median = (arr) => percentile([...arr].sort((a, b) => a - b), 50);
 
 const MUTATION_TOOLS = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
 const RESEARCH_TOOLS = new Set(["Read", "Grep", "Glob", "WebSearch", "WebFetch"]);
