@@ -84,61 +84,40 @@ function scrubExamples(examples) {
   };
 }
 
+// Play New reads how a person uses coding agents, not what they built, so
+// no project text is sent: no README or doc excerpts, package descriptions,
+// commit subjects, dependencies, doctrine lines, compaction summaries, code
+// areas, web topics or vocabulary. repoLabel stays so the slash command can
+// name a project to the candidate; submit strips it.
 function narrativeInput(selected, enrichments, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects) {
   return {
-    // Compact per-product evidence across ALL products (not just the selected
-    // ones) so the model can derive the aggregate domains. Local-only input;
-    // the output side carries abstract labels and counts, never names.
     domainEvidence: (allProjects ?? []).map((p) => ({
       type: p.type,
       sessions: p.sessions,
       span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
       tech: p.tech ?? [],
-      areas: Object.keys(p.topAreas ?? {}).slice(0, 6),
-      topics: (p.learningTopics ?? []).slice(0, 6),
     })),
-    projects: selected.map((p, i) => {
-      const e = enrichments[i] || {};
-      return {
-        id: `p${i + 1}`,
-        repoLabel: p.repo || null,
-        type: p.type,
-        span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
-        sessions: p.sessions,
-        topAreas: Object.keys(p.topAreas).slice(0, 10),
-        tech: p.tech,
-        landing: p.landing,
-        orchestration: p.orchestration ?? null,
-        learningTopics: p.learningTopics,
-        promptSamples: p.promptSamples,
-        repoDescription: e.pkgDescription || null,
-        repoDoc: e.doc ? e.doc.slice(0, 1200) : null,
-        deps: e.deps || [],
-        commits: e.commits || [],
-      };
-    }),
-    trajectory: trajectory
+    projects: selected.map((p, i) => ({
+      id: `p${i + 1}`,
+      repoLabel: p.repo || null,
+      type: p.type,
+      span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
+      sessions: p.sessions,
+      tech: p.tech,
+      landing: p.landing,
+      orchestration: p.orchestration ?? null,
+      promptSamples: p.promptSamples,
+    })),
+    trajectory: trajectory?.shifts?.available
       ? {
-          shifts: trajectory.shifts?.available
-            ? {
-                midpoint: trajectory.shifts.midpoint,
-                early: trajectory.shifts.early,
-                late: trajectory.shifts.late,
-                deltas: trajectory.shifts.deltas,
-              }
-            : null,
-          topicsByQuarter: trajectory.topics,
-          vocabularyCandidates: trajectory.vocabularyCandidates,
+          shifts: {
+            midpoint: trajectory.shifts.midpoint,
+            early: trajectory.shifts.early,
+            late: trajectory.shifts.late,
+            deltas: trajectory.shifts.deltas,
+          },
         }
       : null,
-    // Lines added to CLAUDE.md/README over time across the selected projects
-    // — candidate's own doctrine for their future self and their agent.
-    principlesDiff: enrichments
-      .flatMap((e) => (e.principlesDiff || []).map((p) => ({ ...p, repo: e.pkgName || null })))
-      .slice(-30),
-    // Dense self-portraits of how earlier work went, written by the model
-    // inside Claude Code as compaction summaries.
-    compactionSummaries: (compactionSummaries || []).slice(-6),
     aiRelationship: aiRelationship
       ? {
           mode: aiRelationship.mode,
@@ -260,9 +239,8 @@ export async function generateNarrative(selected, enrichments, { overrideFile, t
   if (key) {
     console.error(
       "[apply-new] ANTHROPIC_API_KEY is set: the narrative input is being sent to api.anthropic.com. It holds\n" +
-        "            project labels, README/CLAUDE.md excerpts, doctrine lines added to them, dependency names,\n" +
-        "            commit subjects, sampled prompts, compaction summaries, and code areas and web topics of\n" +
-        "            every product, after secret redaction.\n" +
+        "            usage counts, project labels and types, stack names, landing and orchestration signals, and\n" +
+        "            sampled prompts, after secret redaction. No README, commit or other project text.\n" +
         "            To stay fully local until submit, unset the key and use the /apply-new slash command\n" +
         "            (subscription path) or `prepare` + a hand-written narrative file. See PRIVACY.md."
     );

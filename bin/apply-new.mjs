@@ -239,12 +239,6 @@ async function cmdGenerate() {
 // Assemble + compute groundedness on the assembled draft + re-assemble with
 // the score embedded. Centralised so generate and finalize share it.
 function assembleWithGroundedness(args) {
-  // The raw vocabularyCandidates never enter the profile (they can carry
-  // client names) — so a narrative that omitted its filtered pick leaves
-  // newVocabulary empty. Say so instead of failing silently.
-  if (args.narrative && args.trajectory?.vocabularyCandidates?.length && !args.narrative.trajectory?.vocabulary_adopted?.length) {
-    console.error(`      note: the narrative has no trajectory.vocabulary_adopted — newVocabulary stays empty (raw candidates are never used; re-run the narrative step to fill it)`);
-  }
   const draft = assembleProfile(args);
   const groundedness = assessGroundedness(draft);
   return assembleProfile({ ...args, groundedness });

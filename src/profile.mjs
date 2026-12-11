@@ -300,6 +300,36 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 const land = (l) =>
   `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`;
 
+// The part of the report Play New reads first: how the person uses coding
+// agents, in four areas, before anything about their projects.
+function agentUsage(p, L) {
+  const a = p.agenticLiteracy;
+  const r = p.aiRelationship;
+  if (!a && !r) return;
+  const sum = (k) => (p.projects ?? []).reduce((n, x) => n + (Number(x.metrics?.orchestration?.[k]) || 0), 0);
+  L.push(`\n## How they use coding agents`);
+  if (a) {
+    const u = a.uses;
+    L.push(`\n### Primitives`);
+    L.push(`- Plans first (plan mode): ${a.designs.plansFirst} · task tracking: ${a.designs.subtaskTracking + u.taskTrackingEvents} · clarifying questions: ${a.designs.clarifies}`);
+    L.push(`- Built-in slash commands: ${u.builtinSlashInvocations}`);
+    L.push(`- MCP: ${u.publicMcp.servers} public servers (${u.publicMcp.calls} calls) · ${u.customMcp.servers} custom servers, ${u.customMcp.tools} tools (${u.customMcp.calls} calls)`);
+    L.push(`\n### Customization`);
+    L.push(`- Custom skills and commands used: ${u.customSkillsCommands.distinct} distinct, ${u.customSkillsCommands.invocations} invocations${u.skillInvocations != null ? ` · skills invoked by the agent: ${u.skillInvocations}` : ""}`);
+    L.push(`- Authored: ${a.builds.skillsAuthored} skills · ${a.builds.commandsAuthored} commands · ${a.builds.agentsAuthored} agents · ${a.builds.hooksEdited} hook files · ${a.builds.projectMemoryFiles} memory files (CLAUDE.md, AGENTS.md)`);
+    L.push(`\n### Orchestration`);
+    L.push(`- Sub-agent delegations: ${u.subagentDelegations}${u.agentMessages != null ? ` · agent messages: ${u.agentMessages} · background tasks: ${u.backgroundTasks} · workflows: ${u.workflows}` : ""}`);
+    if (u.headlessRuns) L.push(`- Headless agent runs: ${u.headlessRuns.runs} from ${u.headlessRuns.folders} folders · up to ${u.headlessRuns.peakParallel} at once`);
+    L.push(`- Agents launched from the shell (representative projects): ${sum("dispatchCommands")}`);
+    if (a.narrative) L.push(`\n${a.narrative}`);
+  }
+  if (r) {
+    L.push(`\n### Prompting`);
+    L.push(`${r.directing}% directing · ${r.coThinking}% co-thinking · ${r.mode}`);
+    if (r.narrative) L.push(r.narrative);
+  }
+}
+
 export function renderMarkdown(p) {
   const L = [];
   const c = p.contact || {};
@@ -318,6 +348,7 @@ export function renderMarkdown(p) {
     L.push(`Window and counts are lower bounds: logs rotate and old sessions are pruned.`);
   }
   if (p.summary) L.push(`\n${p.summary}`);
+  agentUsage(p, L);
 
   if (p.domains?.length) {
     L.push(`\n## Domains`);
@@ -365,11 +396,7 @@ export function renderMarkdown(p) {
   if (p.cognitive.tags.length) L.push(`tags: ${p.cognitive.tags.join(" · ")}`);
   if (p.cognitive.narrative) L.push(p.cognitive.narrative);
 
-  if (p.aiRelationship) {
-    L.push(`\n## How they work with the AI`);
-    L.push(`${p.aiRelationship.directing}% directing · ${p.aiRelationship.coThinking}% co-thinking · ${p.aiRelationship.mode}`);
-    if (p.aiRelationship.narrative) L.push(p.aiRelationship.narrative);
-  }
+
 
   if (p.intensity) {
     const i = p.intensity;
@@ -394,30 +421,7 @@ export function renderMarkdown(p) {
     if (d.narrative) L.push(`\n${d.narrative}`);
   }
 
-  if (p.agenticLiteracy) {
-    const a = p.agenticLiteracy;
-    L.push(`\n## Agentic literacy`);
-    L.push(`Uses`);
-    L.push(`- Sub-agent delegations: ${a.uses.subagentDelegations}`);
-    L.push(`- Task tracking events: ${a.uses.taskTrackingEvents}`);
-    L.push(`- Built-in slash commands invoked: ${a.uses.builtinSlashInvocations}`);
-    L.push(`- Custom skills/commands: ${a.uses.customSkillsCommands.distinct} distinct, ${a.uses.customSkillsCommands.invocations} invocations`);
-    L.push(`- Public MCP servers: ${a.uses.publicMcp.servers} · ${a.uses.publicMcp.calls} calls`);
-    L.push(`- Custom MCP servers: ${a.uses.customMcp.servers} · ${a.uses.customMcp.tools} tools · ${a.uses.customMcp.calls} calls`);
-    if (a.uses.skillInvocations != null) L.push(`- Skills invoked: ${a.uses.skillInvocations} · agent messages: ${a.uses.agentMessages} · background tasks: ${a.uses.backgroundTasks} · workflows: ${a.uses.workflows}`);
-    if (a.uses.headlessRuns) L.push(`- Headless agent runs: ${a.uses.headlessRuns.runs} from ${a.uses.headlessRuns.folders} folders · up to ${a.uses.headlessRuns.peakParallel} at once`);
-    L.push(`\nBuilds`);
-    L.push(`- Skills authored: ${a.builds.skillsAuthored}`);
-    L.push(`- Commands authored: ${a.builds.commandsAuthored}`);
-    L.push(`- Agents authored: ${a.builds.agentsAuthored}`);
-    L.push(`- Hooks edited: ${a.builds.hooksEdited}`);
-    L.push(`- Project memory files (CLAUDE.md, AGENTS.md): ${a.builds.projectMemoryFiles}`);
-    L.push(`\nDesigns`);
-    L.push(`- Plans-first (ExitPlanMode): ${a.designs.plansFirst}`);
-    L.push(`- Subtask tracking (TodoWrite): ${a.designs.subtaskTracking}`);
-    L.push(`- Clarifies (AskUserQuestion): ${a.designs.clarifies}`);
-    if (a.narrative) L.push(`\n${a.narrative}`);
-  }
+
 
   // Trajectory: what changed strategically over the window. Numbers first, then
   // the LLM narrative, then the principles the candidate codified for themselves.

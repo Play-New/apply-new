@@ -27,11 +27,9 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
    Show the candidate the line `… representative: …` from the output. This is the auto-selection of representative projects — 3 to 5, adaptive: flagships by significance, plus a 4th/5th slot only when a project adds a new primary type or comparable significance. `--top N` forces a fixed count if the candidate asks.
 
 3. **Read `out/narrative-input.json`.** It contains:
-   - For each representative project: an id (`p1`, `p2`, …), a `repoLabel` (the candidate's own repo directory name — use this to talk to the candidate so they know which project you mean), type tags, sessions, repo areas touched, stack, landing signals, an `orchestration` block, sampled prompts, learning topics, LOCAL repo context.
+   - For each representative project: an id (`p1`, `p2`, …), a `repoLabel` (the candidate's own repo directory name — use this to talk to the candidate so they know which project you mean), type tags, sessions, stack, landing signals, an `orchestration` block and sampled prompts. No project text (README, commits, dependencies, code areas, web topics) is included: the report is about how the person uses coding agents, not what they built.
    - The `orchestration` block per project: `delegation` (sub-agent Task calls), `tools` (per-CLI session split), `toolCount` (distinct agent CLIs; an `"unknown"` bucket never counts as one), `toolOverlap` (true = at least two CLIs active in overlapping periods, false = disjoint eras, null = nothing to compare), `dispatchCommands` (shell commands that launched an agent CLI headless — may target the same CLI, e.g. `claude -p` from a Claude Code session). Every count is a lower bound — under single-source capture `toolCount` is pinned at 1 — so never read `toolCount` 1 / `dispatchCommands` 0 as "did not orchestrate". `toolCount` >= 2 with `toolOverlap` false is tool adoption/migration across different periods, not concurrent fan-out: describe cross-CLI fan-out only when `toolOverlap` is true; `dispatchCommands` > 0 evidences programmatic agent dispatch, not cross-CLI fan-out by itself. Naming the agent CLIs themselves (Claude Code, opencode, …) is fine — they are tools, not client brands.
-   - A `trajectory` block: behavioral shifts (numbers, early vs late half), topic clusters per quarter from web research, `vocabularyCandidates` (raw recurring-late words — many are common chat words, you pick the technical/domain-specific ones).
-   - A `principlesDiff`: lines the candidate ADDED to their own CLAUDE.md / README over time — their codified doctrine.
-   - `compactionSummaries`: dense self-portraits the model wrote about earlier sessions (already redacted).
+   - A `trajectory` block: behavioral shifts (numbers, early vs late half), when there is enough history.
    The local context contains real names and is for your eyes only.
 
    **Always refer to projects by `repoLabel` when talking to the candidate** (e.g. "for *acme-storefront* you'd want to..."), never by opaque `p1`/`p2`.
@@ -49,11 +47,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
      "intensity": { "narrative": "1-2 sentences on how deeply Claude is embedded in their daily workflow (from the PRACTICE_INTENSITY block)." },
      "distribution": { "narrative": "1-2 sentences on how they spread work across products (from the WORK_DISTRIBUTION block): many products touched briefly (portfolio steering) vs few products returned to repeatedly (sustained building), and what it implies about how they engage. Neither pole is better. The summary should reflect this breadth-vs-depth shape in one clause too." },
      "trajectory": {
-       "narrative": "3-5 sentences on STRATEGIC and CULTURAL change over the window. Cite the data when it backs a claim. NO stack names here — those go in the separate stack section.",
-       "vocabulary_adopted": ["6-10 technical/domain words picked from vocabularyCandidates (skip common verbs/adverbs)"],
-       "principles_adopted": [
-         { "when": "YYYY-MM", "text": "a principle the candidate codified (paraphrased from principlesDiff, abstract, no proper names)" }
-       ]
+       "narrative": "3-5 sentences on how their way of working with agents changed over the window, from the shifts. Cite the data when it backs a claim. NO stack names here — those go in the separate stack section."
      },
      "projects": [
        { "id": "p1", "domain": "abstract domain description", "did": "2-3 sentences on what they did", "why_representative": "1 sentence" }
@@ -64,7 +58,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
    **Hard rules (do not bend):**
    - **No proper names.** No companies, clients, people, products, brands, repositories. Describe each project ONLY by abstract domain and context.
    - Use only the data provided in `out/narrative-input.json`. No invention, no hyperbole.
-   - Evidence-based: claims supported by signals (areas, stack, landing, prompts, commits).
+   - Evidence-based: claims supported by signals (usage counts, stack, landing, orchestration, prompts).
    - English, dry, readable. No emojis, no em dashes.
    - Length: summary ≤ 60 words; cognitive narrative ≤ 130 words; learning summary ≤ 40 words; ai_relationship / intensity / distribution narratives ≤ 50 words each; per-project domain ≤ 60 words; per-project `did` ≤ 60 words.
    - Domains rollup: 3-5 entries. Assign every product in `domainEvidence` to exactly one domain; the summed `products` and `sessions` across domains must not exceed the profile totals (groundedness checks this). Labels abstract, counts only, never names.
@@ -93,11 +87,9 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
    { "id": "p1", "artifact": { "type": "url", "url": "...", "label": "..." } }
    ```
 
-   **Question 3 — New vocabulary review.** Read the list of words you picked for `vocabulary_adopted` aloud with them. Flag any borderline tokens (researcher / framework / library names are signal; client / colleague / brand names are not — distinguishing automatically is hard so you mention them, not pre-decide). Ask if there's anything they'd rather not surface. Edit `out/candidate.json` and re-render `out/profile.md` if needed.
+   **Question 3 — Narrative refinements.** Ask if anything in the summary, cognitive narrative, trajectory narrative, or per-project text reads off. If yes, rewrite `out/narrative.json` (same hard rules) and run finalize again.
 
-   **Question 4 — Narrative refinements.** Ask if anything in the summary, cognitive narrative, trajectory narrative, or per-project text reads off. If yes, rewrite `out/narrative.json` (same hard rules) and run finalize again.
-
-7. **Clean up.** Delete `out/narrative-input.json` once the candidate is satisfied (it contains local repo context with real names). Keep `out/narrative.json`, `out/candidate.json`, `out/profile.md`.
+7. **Clean up.** Delete `out/narrative-input.json` once the candidate is satisfied (it contains your real project labels). Keep `out/narrative.json`, `out/candidate.json`, `out/profile.md`.
 
 8. **Mention the groundedness score.** The `assembleProfile` step writes `profile.groundedness.score` — show it to the candidate, e.g. "Groundedness: 92% of the verifiable anchors in the prose match your logs." If anomalies are interesting, glance at them (they're surfaced again at submit).
 
