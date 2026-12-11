@@ -6,6 +6,7 @@
 // Anonymization happens HERE: the system prompt forbids proper names and the
 // projects are keyed by opaque id (p1, p2…), never by repo name. So enrichment
 // (which is full of real names) goes in, context-only prose comes out.
+import { redactText } from "./redact.mjs";
 
 import { readFileSync } from "node:fs";
 
@@ -209,9 +210,18 @@ export function validateNarrative(n, ctx) {
 }
 
 // Builds the narrative input only. Never touches the network, so `prepare`
-// can call it whatever the environment holds.
+// can call it whatever the environment holds. Every string passes the secret
+// redactor here, the one point both paths cross: the input mixes log text
+// with README, commit and doctrine text read straight from the repository.
 export function narrativeInputFor(selected, enrichments, { trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects } = {}) {
-  return narrativeInput(selected, enrichments, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects);
+  return redactDeep(narrativeInput(selected, enrichments, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects));
+}
+
+function redactDeep(v) {
+  if (typeof v === "string") return redactText(v);
+  if (Array.isArray(v)) return v.map(redactDeep);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactDeep(x)]));
+  return v;
 }
 
 // Returns { narrative, input }. narrative is null if no key and no override.
@@ -224,8 +234,10 @@ export async function generateNarrative(selected, enrichments, { overrideFile, t
   const key = process.env.ANTHROPIC_API_KEY;
   if (key) {
     console.error(
-      "[apply-new] ANTHROPIC_API_KEY is set: the narrative input (project labels, README/CLAUDE.md excerpts,\n" +
-        "            dependency names, commit subjects, sampled prompts) is being sent to api.anthropic.com.\n" +
+      "[apply-new] ANTHROPIC_API_KEY is set: the narrative input is being sent to api.anthropic.com. It holds\n" +
+        "            project labels, README/CLAUDE.md excerpts, doctrine lines added to them, dependency names,\n" +
+        "            commit subjects, sampled prompts, compaction summaries, and code areas and web topics of\n" +
+        "            every product, after secret redaction.\n" +
         "            To stay fully local until submit, unset the key and use the /apply-new slash command\n" +
         "            (subscription path) or `prepare` + a hand-written narrative file. See PRIVACY.md."
     );
