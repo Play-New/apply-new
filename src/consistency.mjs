@@ -101,8 +101,10 @@ export function assessStructure(profile) {
 // groundedness (fewer than 4 checkable anchors in the prose) blocks like a
 // low one: prose the screen cannot check at all must not pass the gate that
 // exists to check prose — the intake flags the same case server-side.
-export function submitBlockers({ issues = [], groundedness = null, force = false } = {}) {
-  if (force) return [];
+// No bypass: a check that cannot run blocks, and so do logs that hold no
+// session, since then nothing was re-derived.
+export function submitBlockers({ issues = [], groundedness = null, sessions = 0 } = {}) {
+  if (!(sessions > 0)) return [{ kind: "no-logs" }];
   const blockers = [];
   if (issues.length) blockers.push({ kind: "consistency", count: issues.length });
   const score = groundedness?.score;
@@ -114,8 +116,8 @@ export function submitBlockers({ issues = [], groundedness = null, force = false
 // digestProjects: the per-repo clusters re-derived from the logs right now
 // (buildDigest(readClaudeCode(root)).projects). Profile projects are matched
 // by repoLabel — present locally until submit strips it from the payload. A
-// project whose repoLabel was removed by hand is reported as unverifiable
-// (warning), not as a violation.
+// project whose repoLabel was removed by hand cannot be checked, so it is an
+// issue and blocks the submit.
 //
 // opts.intensity: the practice-intensity block re-derived from the logs in the
 // profile's RECORDED timezone (computeIntensity(parsed, { tz: profile.intensity
@@ -186,7 +188,7 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   const claims = new Map();
   for (const p of profile?.projects ?? []) {
     if (!p.repoLabel) {
-      warnings.push(`${p.id}: repoLabel removed, cannot re-verify against the logs`);
+      issues.push(`${p.id}: repoLabel removed, so its claims cannot be re-verified against the logs`);
       continue;
     }
     const c = claims.get(p.repoLabel) ?? { ids: [], sessions: 0, commits: 0, orch: null };
