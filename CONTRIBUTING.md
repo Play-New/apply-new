@@ -56,8 +56,8 @@ The profile is read by people making real decisions, so its numbers carry weight
 ## Log sources
 
 Current sources: **Claude Code (primary), opencode, codex, pi, cursor, kimi and the
-Antigravity CLI (agy)**. Play New chose the next ones by where candidates work:
-agy was added in December 2026. A new source needs a provenance and
+Antigravity CLI (agy) and the Gemini CLI**. Play New chose the next ones by where
+candidates work: agy and the Gemini CLI were added in December 2026. A new source needs a provenance and
 `capture_level` story, not just a parser: open an issue to discuss it **before**
 writing an adapter PR. The adapter seam (`src/adapters/`, shared session model) is
 built for expansion, so the conversation is about trust, not plumbing.
