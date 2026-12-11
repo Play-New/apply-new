@@ -1,0 +1,98 @@
+// Headless runs (Claude Code started through the SDK or `claude -p`, logged with
+// entrypoint "sdk-*") are pipelines, not a person at work. Counted as sessions
+// they swamp every human lens: a batch of 2,795 labelling runs read as 87% of a
+// real profile and pushed its verification rate to 1%. They are set aside at
+// the one seam generate and submit share, and disclosed as a per-source count.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { readClaudeCode } from "../src/adapters/claude-code.mjs";
+import { readAllSources } from "../src/sources.mjs";
+import { summarizeSources, renderMarkdown } from "../src/profile.mjs";
+import { assessAgainstLogs } from "../src/consistency.mjs";
+import { assessGroundedness } from "../src/groundedness.mjs";
+import { baseProfile } from "./factories.mjs";
+
+const ONLY_CLAUDE = {
+  opencode: { disabled: true },
+  codex: { disabled: true },
+  pi: { disabled: true },
+  cursor: { disabled: true },
+  kimi: { disabled: true },
+};
+
+function session(dir, sid, entrypoint) {
+  const base = { sessionId: sid, cwd: "/Users/dee/proj", version: "2.1.0", ...(entrypoint ? { entrypoint } : {}) };
+  const lines = [
+    { ...base, type: "user", uuid: `${sid}-u`, parentUuid: null, timestamp: "2026-05-01T10:00:00.000Z", message: { role: "user", content: "label this passage" } },
+    { ...base, type: "assistant", uuid: `${sid}-a`, parentUuid: `${sid}-u`, timestamp: "2026-05-01T10:00:05.000Z", message: { role: "assistant", model: "claude-x", content: [{ type: "text", text: "done" }] } },
+  ];
+  writeFileSync(join(dir, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+}
+
+function claudeRoot(spec) {
+  const root = mkdtempSync(join(tmpdir(), "cc-headless-"));
+  const dir = join(root, "-Users-dee-proj");
+  mkdirSync(dir, { recursive: true });
+  for (const [sid, ep] of spec) session(dir, sid, ep);
+  return root;
+}
+
+test("claude-code adapter: an sdk-* entrypoint marks the session headless; cli and missing do not", () => {
+  const root = claudeRoot([["s-cli", "cli"], ["s-sdk", "sdk-cli"], ["s-ts", "sdk-ts"], ["s-old", null]]);
+  const bySid = Object.fromEntries(readClaudeCode(root).sessions.map((s) => [s.sessionId, s.headless]));
+  assert.deepEqual(bySid, { "s-cli": false, "s-sdk": true, "s-ts": true, "s-old": false });
+});
+
+test("readAllSources: headless sessions leave the session list and are counted per source", () => {
+  const root = claudeRoot([["s-cli", "cli"], ["h1", "sdk-cli"], ["h2", "sdk-cli"]]);
+  const parsed = readAllSources({ claudeRoot: root, sources: ONLY_CLAUDE });
+  assert.deepEqual(parsed.sessions.map((s) => s.sessionId), ["s-cli"]);
+  assert.deepEqual(parsed.headless, { "claude-code": 2 });
+});
+
+test("readAllSources: with no headless runs the count map is empty", () => {
+  const parsed = readAllSources({ claudeRoot: claudeRoot([["s-cli", "cli"]]), sources: ONLY_CLAUDE });
+  assert.deepEqual(parsed.headless, {});
+});
+
+test("summarizeSources: discloses the headless count only where there is one", () => {
+  const s = { sessionId: "a", source: "claude-code", firstTs: "2026-05-01T10:00:00Z", lastTs: "2026-05-01T11:00:00Z" };
+  assert.equal(summarizeSources({ sessions: [s], headless: { "claude-code": 7 } })[0].headless, 7);
+  assert.equal("headless" in summarizeSources({ sessions: [s] })[0], false);
+});
+
+test("summarizeSources: a source with only headless runs still gets its entry", () => {
+  const s = { sessionId: "a", source: "claude-code", firstTs: "2026-05-01T10:00:00Z" };
+  const out = summarizeSources({ sessions: [s], headless: { codex: 4 } });
+  const cx = out.find((e) => e.source === "codex");
+  assert.deepEqual(cx, { source: "codex", captureLevel: "structural", sessions: 0, window: null, backend: null, headless: 4 });
+});
+
+test("renderMarkdown: the sources line says how many headless runs were set aside", () => {
+  const p = baseProfile();
+  p.authenticity = { score: 100, note: "x" };
+  p.sources = [{ source: "claude-code", captureLevel: "full", sessions: 394, window: null, backend: null, headless: 2795 }];
+  assert.match(renderMarkdown(p), /394 sessions read, 2795 headless runs set aside/);
+});
+
+test("assessAgainstLogs: a headless count above the re-derived one is an excess claim", () => {
+  const p = baseProfile();
+  p.projects = [];
+  p.volume = { products: 0, sessions: 0, instructions: 0 };
+  p.sources = [{ source: "claude-code", captureLevel: "full", sessions: 0, window: null, backend: null, headless: 50 }];
+  const r = assessAgainstLogs(p, [], { headless: { "claude-code": 12 } });
+  assert.equal(r.excessClaims, 1);
+  assert.match(r.issues[0], /50 headless runs.*12/);
+  assert.equal(assessAgainstLogs(p, [], { headless: { "claude-code": 50 } }).excessClaims, 0);
+});
+
+test("groundedness: prose may cite the headless count", () => {
+  const p = baseProfile();
+  p.sources = [{ source: "claude-code", captureLevel: "full", sessions: 236, window: null, backend: null, headless: 2795 }];
+  p.summary = "Runs 2795 headless labelling jobs beside 236 sessions across 30 products, with 3800 instructions.";
+  const g = assessGroundedness(p);
+  assert.equal(g.supported, g.total, JSON.stringify(g));
+});

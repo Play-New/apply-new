@@ -133,6 +133,9 @@ export function readClaudeCode(root) {
         cwdRaw: r.cwd || "", // local-only, for repo enrichment; never sent in the bundle
 
         gitBranch: r.gitBranch,
+        // "cli" is a person at a terminal; "sdk-*" is a run started by code
+        // (the Agent SDK or `claude -p`). Older logs carry no entrypoint.
+        headless: false,
         cliVersions: new Set(),
         models: new Set(),
         messages: [],
@@ -143,6 +146,7 @@ export function readClaudeCode(root) {
     }
     const s = sessions.get(sid);
     if (r.version) s.cliVersions.add(r.version);
+    if (typeof r.entrypoint === "string" && r.entrypoint.startsWith("sdk-")) s.headless = true;
     if (r.timestamp) {
       if (!s.firstTs || r.timestamp < s.firstTs) s.firstTs = r.timestamp;
       if (!s.lastTs || r.timestamp > s.lastTs) s.lastTs = r.timestamp;

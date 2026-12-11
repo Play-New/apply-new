@@ -125,6 +125,9 @@ async function loadProfileInputs(out) {
   // over the default sqlite (more complete but slower on huge logs).
   const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
   console.log(`      claude-code: ${parsed.sessions.filter(s => s.source === "claude-code").length} sessions`);
+  for (const [source, n] of Object.entries(parsed.headless ?? {})) {
+    console.log(`      ${source}: ${n} headless runs set aside (SDK or claude -p, not counted as sessions)`);
+  }
   const oc = parsed.sessions.filter(s => s.source === "opencode");
   if (oc.length) {
     // Surface WHICH backend read opencode: the sqlite db is far more complete
@@ -350,7 +353,7 @@ async function cmdSubmit() {
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
     const intensity = computeIntensity(parsed, { tz: profile.intensity?.timezone || DEFAULT_TZ });
-    const logs = assessAgainstLogs(profile, digest.projects, { intensity });
+    const logs = assessAgainstLogs(profile, digest.projects, { intensity, headless: parsed.headless });
     issues.push(...logs.issues);
     excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);

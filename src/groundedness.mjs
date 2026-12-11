@@ -139,7 +139,10 @@ function collectSupportPool(profile) {
   addNumber(profile?.volume?.instructions);
   addNumber(profile?.authenticity?.score);
   // Per-source capture counts are citable ("941 sessions read from …")
-  for (const s of profile?.sources ?? []) addNumber(s.sessions);
+  for (const s of profile?.sources ?? []) {
+    addNumber(s.sessions);
+    addNumber(s.headless);
+  }
   addText(profile?.window?.from);
   addText(profile?.window?.to);
 
