@@ -10,13 +10,12 @@ import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, basename, resolve, relative, posix } from "node:path";
 import { redactText } from "./redact.mjs";
 import { readLocal } from "./local-file.mjs";
-import { webQuery } from "./adapters/tool-vocab.mjs";
+import { webQuery, primitiveOf } from "./adapters/tool-vocab.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 const month = (iso) => (iso ? new Date(ms(iso)).toISOString().slice(0, 7) : null);
 
-const DELEGATION = new Set(["Task", "Agent"]);
-const PLANNING = new Set(["TodoWrite", "ExitPlanMode"]);
+
 const MUTATION = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
 const RESEARCH = new Set(["Read", "Grep", "Glob", "WebSearch", "WebFetch"]);
 
@@ -491,8 +490,9 @@ export function buildDigest(parsed) {
       }
       for (const u of m.toolUses) {
         p.toolHist[u.name] = (p.toolHist[u.name] || 0) + 1;
-        if (DELEGATION.has(u.name)) p.delegation++;
-        if (PLANNING.has(u.name)) p.planning++;
+        const prim = primitiveOf(u.name);
+        if (prim === "delegation") p.delegation++;
+        if (prim === "planMode" || u.name === "TodoWrite") p.planning++;
         const area = !u.path ? null : product.checkout ? toAreaIn(u.path, product.checkout, s.cwdRedacted) : toArea(u.path, product.label);
         if (area) p.areas[area] = (p.areas[area] || 0) + 1;
         if (u.path) { const e = fileExt(u.path); if (e) p.exts[e] = (p.exts[e] || 0) + 1; }
