@@ -15,6 +15,7 @@
 //
 // Output goes into the digest, the candidate.json (under `trajectory`), and is
 // rendered both in profile.md and on the dashboard detail page.
+import { webQuery } from "./adapters/tool-vocab.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 
@@ -178,12 +179,13 @@ function computeTopics(parsed) {
   for (const s of parsed.sessions) {
     for (const m of s.messages) {
       for (const u of m.toolUses) {
-        if (!u.q) continue;
+        const wq = webQuery(u);
+        if (!wq) continue;
         const t = ms(m.ts);
         if (!Number.isFinite(t)) continue;
         const q = `${new Date(t).getUTCFullYear()}-Q${Math.floor(new Date(t).getUTCMonth() / 3) + 1}`;
         let theme = "other";
-        for (const [name, re] of TOPIC_RULES) if (re.test(u.q)) { theme = name; break; }
+        for (const [name, re] of TOPIC_RULES) if (re.test(wq)) { theme = name; break; }
         if (theme === "other") continue;
         if (!buckets.has(q)) buckets.set(q, new Map());
         const m2 = buckets.get(q);

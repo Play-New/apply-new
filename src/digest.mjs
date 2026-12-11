@@ -10,6 +10,7 @@ import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, basename, resolve, relative, posix } from "node:path";
 import { redactText } from "./redact.mjs";
 import { readLocal } from "./local-file.mjs";
+import { webQuery } from "./adapters/tool-vocab.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 const month = (iso) => (iso ? new Date(ms(iso)).toISOString().slice(0, 7) : null);
@@ -469,7 +470,8 @@ export function buildDigest(parsed) {
         if (area) p.areas[area] = (p.areas[area] || 0) + 1;
         if (u.path) { const e = fileExt(u.path); if (e) p.exts[e] = (p.exts[e] || 0) + 1; }
         if (u.cmd) p.cmds.push(u.cmd);
-        if (u.q) p.webQueries.push(u.q);
+        const wq = webQuery(u);
+        if (wq) p.webQueries.push(wq);
       }
     }
   }
