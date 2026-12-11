@@ -12,12 +12,8 @@
 //   - top3Share (share of all sessions spent in the 3 most-worked products)
 //   - multiMonthShare (products whose span covers more than one month)
 //   - shape band: portfolio / balanced / deep focus
+import { median } from "./stats.mjs";
 
-const median = (arr) => {
-  if (!arr.length) return 0;
-  const s = [...arr].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-};
 
 export function computeDistribution(projects) {
   if (!projects?.length) return null;
@@ -27,7 +23,7 @@ export function computeDistribution(projects) {
   if (!sessions) return null;
 
   const meanSessionsPerProduct = +(sessions / products).toFixed(1);
-  const medianSessionsPerProduct = median(counts);
+  const medianSessionsPerProduct = median(counts) ?? 0;
   const top3Share = +(counts.slice(0, 3).reduce((a, b) => a + b, 0) / sessions).toFixed(2);
 
   // Continuity: products worked across more than one calendar month.

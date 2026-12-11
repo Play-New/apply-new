@@ -17,13 +17,9 @@
 // the days are bucketed in is recorded on the result so the count reproduces.
 
 import { activeDayKeys, dayKeyFor, DEFAULT_TZ } from "./days.mjs";
+import { median } from "./stats.mjs";
 
 const DAY_MS = 86_400_000;
-const median = (arr) => {
-  if (!arr.length) return 0;
-  const s = [...arr].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-};
 
 export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   const sessions = parsed?.sessions ?? [];
@@ -34,7 +30,7 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   // Per-session aggregates
   const perSession = [];
   const perDaySessions = new Map(); // active day → # sessions active that day
-  const perDayToolCalls = new Map(); // session-open day → tool calls
+  const perDayToolCalls = new Map(); // day of the message → tool calls
   const allMsgTs = []; // every message timestamp — the active-day source, shared with the fingerprint
   let firstTs = Infinity;
   let lastTs = -Infinity;
@@ -49,9 +45,14 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
     // genuinely idle days idle (no interpolation across a resume gap).
     const dayHits = new Set();
     for (const m of s.messages ?? []) {
-      toolCalls += (m.toolUses?.length ?? 0);
+      const n = m.toolUses?.length ?? 0;
+      toolCalls += n;
       const mt = m.ts ? Date.parse(m.ts) : NaN;
       if (Number.isFinite(mt)) { allMsgTs.push(mt); dayHits.add(dayKey(mt)); }
+      // Calls count on the day they ran; a message without a time falls back
+      // to the day the session opened.
+      const day = dayKey(Number.isFinite(mt) ? mt : start);
+      if (n) perDayToolCalls.set(day, (perDayToolCalls.get(day) ?? 0) + n);
     }
     perSession.push({ start, end, toolCalls });
     // NO session-open fallback. firstTs can come from a non-message record
@@ -59,9 +60,6 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
     // timestamps only — so a timestamped, message-empty session must contribute
     // zero active days here too, or the two diverge.
     for (const d of dayHits) perDaySessions.set(d, (perDaySessions.get(d) ?? 0) + 1);
-    // Tool-call volume is attributed to the day the session opened (peak-day proxy).
-    const openDay = dayKey(start);
-    perDayToolCalls.set(openDay, (perDayToolCalls.get(openDay) ?? 0) + toolCalls);
     if (start < firstTs) firstTs = start;
     if (end > lastTs) lastTs = end;
   }
@@ -83,11 +81,11 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   // Median sessions per active day (NOT per observed day — we want the cadence
   // on the days they actually showed up).
   const sessionsPerActiveDay = [...perDaySessions.values()];
-  const medianSessionsPerActiveDay = median(sessionsPerActiveDay);
+  const medianSessionsPerActiveDay = (median(sessionsPerActiveDay) ?? 0);
 
   // Median session tool calls (proxy for session depth).
   const toolCallsPerSession = perSession.map((s) => s.toolCalls);
-  const medianSessionToolCalls = median(toolCallsPerSession);
+  const medianSessionToolCalls = (median(toolCallsPerSession) ?? 0);
 
   // Longest consecutive-active-days streak.
   const dayStamps = [...activeDayKeySet].sort();
