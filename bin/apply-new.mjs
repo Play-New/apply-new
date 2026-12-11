@@ -42,7 +42,7 @@ import { enrichRepo, describeContextGaps } from "../src/enrich.mjs";
 import { generateNarrative, narrativeInputFor } from "../src/profile-llm.mjs";
 import { selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources } from "../src/profile.mjs";
 import { buildContact } from "../src/contact.mjs";
-import { submitProfile, buildPayload } from "../src/submit.mjs";
+import { submitProfile, buildPayload, readAttachment } from "../src/submit.mjs";
 import { buildTrajectory } from "../src/trajectory.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
 import { assessStructure, assessAgainstLogs, submitBlockers } from "../src/consistency.mjs";
@@ -408,7 +408,10 @@ async function cmdSubmit() {
     const fileArtifacts = (profile.projects ?? []).filter((p) => p.artifact?.type === "file" && p.artifact.path);
     if (fileArtifacts.length) {
       console.log(`Artifact files that would upload as separate parts:`);
-      for (const p of fileArtifacts) console.log(`  - ${p.id}: ${p.artifact.path}`);
+      for (const p of fileArtifacts) {
+        const { error } = readAttachment(p.artifact.path);
+        console.log(`  - ${p.id}: ${p.artifact.path}${error ? `  (will NOT be sent: ${error})` : ""}`);
+      }
     }
     if (blockers.length) {
       console.error(`\nsubmit would be blocked:`);
@@ -429,7 +432,7 @@ async function cmdSubmit() {
 
   const endpoint = flag("endpoint");
   try {
-    const res = await submitProfile(profilePath, { endpoint });
+    const res = await submitProfile(profile, { endpoint });
     console.log(`\nSubmitted. id: ${res.id || "(n/a)"}, status: ${res.status || "ok"}`);
   } catch (e) {
     console.error(`\nSubmit failed: ${e.message}`);

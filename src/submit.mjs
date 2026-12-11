@@ -1,53 +1,109 @@
 // Submission to the Play New intake endpoint.
 //
 // The candidate generates the profile FIRST (saved locally), then submits as a
-// second, explicit step. We post candidate.json plus any artifact files the
-// candidate has attached. The endpoint URL is configurable so this works
+// second, explicit step. We post the checked profile plus any artifact files
+// the candidate attached. The endpoint URL is configurable so this works
 // against staging/prod/local without recompiling.
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 
 // Play New intake lives inside the play-new-dashboard at /api/apply on the
 // canonical host. Override via PLAYNEW_INTAKE_URL or --endpoint for staging/local.
 const DEFAULT_ENDPOINT = "https://intelligence.playnew.com/api/apply";
+const DEADLINE_MS = 60_000;
+const MAX_ATTACHMENT = 10 * 1024 * 1024;
+
+// The fields that may leave, level by level. Anything else in candidate.json,
+// added by hand or by the model, stays on the machine.
+const TOP = ["schema", "generatedAt", "contact", "window", "volume", "sources", "summary", "domains", "projects",
+  "otherProjects", "cognitive", "aiRelationship", "agenticLiteracy", "intensity", "distribution", "trajectory",
+  "stackAdopted", "authenticity", "groundedness"];
+const CONTACT = ["name", "email", "city", "status"];
+const DOMAIN = ["label", "products", "sessions", "note"];
+const PROJECT = ["id", "selected", "type", "domain", "span", "sessions", "did", "whyRepresentative", "tech", "landing", "metrics"];
+const OTHER = ["type", "span", "sessions", "includedBy"];
+
+const pick = (o, keys) => {
+  if (!o || typeof o !== "object") return o ?? null;
+  const out = {};
+  for (const k of keys) if (k in o) out[k] = structuredClone(o[k]);
+  return out;
+};
+
+// A link artifact leaves as is; a file artifact leaves as its file name only,
+// never its local path.
+function artifactOut(a) {
+  if (!a || typeof a !== "object") return null;
+  if (a.type === "url") return { type: "url", url: String(a.url ?? ""), label: a.label ?? null };
+  if (a.type === "file" && a.path) return { type: "file", name: basename(String(a.path)), label: a.label ?? null };
+  return null;
+}
 
 // The exact JSON that leaves the machine, as one pure step — shared by the
 // real POST and `submit --dry-run`, so what the candidate inspects IS what is
-// sent. Does not mutate its input.
+// sent. Does not mutate its input. repoLabel never leaves: it is the
+// candidate's own directory name, for local curation only.
 export function buildPayload(profile) {
   if (profile.schema !== "playnew-profile/v1") throw new Error(`expected schema playnew-profile/v1, got ${profile.schema}`);
   if (!profile.contact?.email) throw new Error("missing contact.email: regenerate the profile with all fields");
-  const payload = structuredClone(profile);
-  // Strip repoLabel from every project before sending. The label is the
-  // candidate's own directory name and is meant ONLY to help them recognise
-  // their projects locally during curation — it must not reach Play New.
-  stripRepoLabels(payload);
+  const payload = pick(profile, TOP);
+  payload.contact = pick(profile.contact, CONTACT);
+  if (Array.isArray(profile.domains)) payload.domains = profile.domains.map((d) => pick(d, DOMAIN));
+  if (Array.isArray(profile.projects)) {
+    payload.projects = profile.projects.map((p) => {
+      const out = pick(p, PROJECT);
+      if ("artifact" in p) out.artifact = artifactOut(p.artifact);
+      return out;
+    });
+  }
+  if (Array.isArray(profile.otherProjects)) payload.otherProjects = profile.otherProjects.map((o) => pick(o, OTHER));
   return payload;
 }
 
-export async function submitProfile(profilePath, { endpoint } = {}) {
-  if (!existsSync(profilePath)) throw new Error(`profile not found: ${profilePath}`);
-  const profile = buildPayload(JSON.parse(readFileSync(profilePath, "utf8")));
+// The bytes of an attached file, or a reason it will not be sent: only a
+// regular file, not a dotfile (checked on the real path too, so a link to .env
+// is refused), under the size cap.
+export function readAttachment(path) {
+  let real;
+  try {
+    real = realpathSync(path);
+  } catch {
+    return { error: `${path}: not found` };
+  }
+  if (basename(path).startsWith(".") || basename(real).startsWith(".")) return { error: `${path}: hidden files are never sent` };
+  const st = statSync(real);
+  if (!st.isFile()) return { error: `${path}: not a regular file` };
+  if (st.size > MAX_ATTACHMENT) return { error: `${path}: larger than 10 MB` };
+  return { bytes: readFileSync(real) };
+}
 
-  const url = endpoint || process.env.PLAYNEW_INTAKE_URL || DEFAULT_ENDPOINT;
+export function endpointFor(endpoint) {
+  const url = new URL(endpoint || process.env.PLAYNEW_INTAKE_URL || DEFAULT_ENDPOINT);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    throw new Error(`refusing to send the profile to ${url.origin}: a remote endpoint must use https`);
+  }
+  return url;
+}
+
+// profile: the object submit checked, never re-read from disk, so an edit
+// made while the checks ran cannot leave unchecked.
+export async function submitProfile(profile, { endpoint } = {}) {
+  const url = endpointFor(endpoint);
+  const payload = buildPayload(profile);
   const form = new FormData();
-  form.append("profile", new Blob([JSON.stringify(profile)], { type: "application/json" }), "candidate.json");
+  form.append("profile", new Blob([JSON.stringify(payload)], { type: "application/json" }), "candidate.json");
 
   for (const p of profile.projects || []) {
     const a = p.artifact;
-    if (a?.type === "file" && a.path && existsSync(a.path)) {
-      const bytes = readFileSync(a.path);
-      form.append(`artifact_${p.id}`, new Blob([bytes]), basename(a.path));
-    }
+    if (a?.type !== "file" || !a.path) continue;
+    const { bytes, error } = readAttachment(a.path);
+    if (error) throw new Error(`attachment for ${p.id}: ${error}`);
+    form.append(`artifact_${p.id}`, new Blob([bytes]), basename(a.path));
   }
 
-  const res = await fetch(url, { method: "POST", body: form });
+  const res = await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(DEADLINE_MS) });
   if (!res.ok) throw new Error(`submit failed ${res.status}: ${await res.text()}`);
   return await res.json().catch(() => ({ status: "ok" }));
-}
-
-function stripRepoLabels(profile) {
-  for (const p of profile.projects ?? []) delete p.repoLabel;
-  for (const o of profile.otherProjects ?? []) delete o.repoLabel;
 }
