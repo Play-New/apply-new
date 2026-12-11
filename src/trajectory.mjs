@@ -16,6 +16,7 @@
 // Output goes into the digest, the candidate.json (under `trajectory`), and is
 // rendered both in profile.md and on the dashboard detail page.
 import { webQuery } from "./adapters/tool-vocab.mjs";
+import { median } from "./stats.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 
@@ -83,11 +84,6 @@ const STOPWORDS = new Set([
   "quindi","quello","questa","questo","cose","cose","contro","tra","fra","oltre","durante","mentre",
 ]);
 
-function median(arr) {
-  if (!arr.length) return null;
-  const s = [...arr].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-}
 
 function direction(early, late, threshold = 0.15) {
   if (early == null || late == null) return "n/a";
