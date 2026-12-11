@@ -14,6 +14,7 @@
 //   - DESIGNS: structural patterns in how work is decomposed (ExitPlanMode,
 //     TodoWrite, AskUserQuestion). Captures planning style.
 import { posix } from "node:path";
+import { primitiveOf } from "./adapters/tool-vocab.mjs";
 
 // ── Whitelists (built-in / public) ────────────────────────────────────────
 
@@ -145,6 +146,10 @@ export function computeAgenticLiteracy(parsed) {
   let askUserQuestion = 0;
   let exitPlanMode = 0;
   let todoWrite = 0;
+  let agentMessages = 0;
+  let skillInvocations = 0;
+  let backgroundTasks = 0;
+  let workflows = 0;
   let builtinSlashCount = 0;
   const customSlashSet = new Set();
   let customSlashInvocations = 0;
@@ -186,12 +191,17 @@ export function computeAgenticLiteracy(parsed) {
         const name = u.name;
         if (!name) continue;
 
-        // Built-in tool counts
-        if (name === "Task" || name === "Agent") subagentCalls++;
-        else if (name === "AskUserQuestion") askUserQuestion++;
-        else if (name === "ExitPlanMode") exitPlanMode++;
+        // Primitives, read through one vocabulary for every coding agent.
+        const prim = primitiveOf(name);
+        if (prim === "delegation") subagentCalls++;
+        else if (prim === "clarifying") askUserQuestion++;
+        else if (prim === "planMode") exitPlanMode++;
         else if (name === "TodoWrite") todoWrite++;
-        else if (name === "TaskCreate" || name === "TaskUpdate") taskTrackingEvents++;
+        else if (prim === "taskTracking") taskTrackingEvents++;
+        else if (prim === "agentMessage") agentMessages++;
+        else if (prim === "skillInvocation") skillInvocations++;
+        else if (prim === "background") backgroundTasks++;
+        else if (prim === "workflow") workflows++;
 
         // MCP classification
         const server = mcpServer(name);
@@ -230,6 +240,10 @@ export function computeAgenticLiteracy(parsed) {
       publicMcp: { servers: publicMcpServers.size, calls: publicMcpCalls },
       customMcp: { servers: customMcpServers.size, tools: customMcpTools.size, calls: customMcpCalls },
       headlessRuns: headlessOrchestration(parsed.headlessRuns),
+      agentMessages,
+      skillInvocations,
+      backgroundTasks,
+      workflows,
     },
     builds: {
       skillsAuthored: skillsAuthored.size,

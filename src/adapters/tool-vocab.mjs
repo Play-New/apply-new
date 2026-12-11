@@ -11,6 +11,21 @@
 const WEB_TOOLS = new Set(["WebSearch", "WebFetch"]);
 export const webQuery = (u) => (WEB_TOOLS.has(u.name) && u.q) || "";
 
+// The agent primitive behind a native tool name, the same for every coding
+// agent: a Codex spawn_agent is a delegation like a Claude Code Agent call.
+// Names observed on real sessions; anything else is no primitive.
+const PRIMITIVES = {
+  Task: "delegation", Agent: "delegation", spawn_agent: "delegation",
+  SendMessage: "agentMessage", send_message: "agentMessage",
+  Skill: "skillInvocation", skill: "skillInvocation",
+  TodoWrite: "taskTracking", TaskCreate: "taskTracking", TaskUpdate: "taskTracking",
+  ExitPlanMode: "planMode",
+  AskUserQuestion: "clarifying",
+  Monitor: "background", TaskStop: "background", wait: "background",
+  Workflow: "workflow",
+};
+export const primitiveOf = (name) => (Object.hasOwn(PRIMITIVES, name) ? PRIMITIVES[name] : null);
+
 // A name is an MCP call only when its shape says so: already canonical
 // (mcp__…), or server__tool. A single underscore proves nothing: native tools
 // such as Codex's send_message and spawn_agent carry one.
