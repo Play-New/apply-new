@@ -402,7 +402,7 @@ export function renderMarkdown(p) {
     L.push(`- Commands authored: ${a.builds.commandsAuthored}`);
     L.push(`- Agents authored: ${a.builds.agentsAuthored}`);
     L.push(`- Hooks edited: ${a.builds.hooksEdited}`);
-    L.push(`- Project memory files (CLAUDE.md): ${a.builds.projectMemoryFiles}`);
+    L.push(`- Project memory files (CLAUDE.md, AGENTS.md): ${a.builds.projectMemoryFiles}`);
     L.push(`\nDesigns`);
     L.push(`- Plans-first (ExitPlanMode): ${a.designs.plansFirst}`);
     L.push(`- Subtask tracking (TodoWrite): ${a.designs.subtaskTracking}`);
