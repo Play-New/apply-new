@@ -109,8 +109,11 @@ const SKILL_RE = /(?:^|\/)skills?\/[^/]+\/(SKILL|skill)\.md$/;
 const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 // A patch may name files relative to the checkout: anchor them there, so the
 // patterns match and two checkouts' AGENTS.md stay two files.
-const absolute = (path, cwd) =>
-  path.startsWith("/") || /^[A-Za-z]:\//.test(path) || !cwd ? path : `${cwd.replace(/\/$/, "")}/${path}`;
+const absolute = (path, cwd) => {
+  if (path.startsWith("/") || /^[A-Za-z]:\//.test(path)) return path;
+  const rel = path.replace(/^(?:\.\/)+/, "");
+  return cwd ? `${cwd.replace(/\/$/, "")}/${rel}` : rel;
+};
 const COMMAND_RE = /\/\.claude\/commands?\/[^/]+\.md$/;
 const AGENT_RE = /\/\.claude\/agents?\/[^/]+\.md$/;
 const HOOK_RE = /\/\.claude\/(hooks?|settings)\.?(json|md)?$/;
@@ -144,8 +147,10 @@ export function computeAgenticLiteracy(parsed) {
   const SLASH_RE = /<command-name>(\/[\w:-]+)<\/command-name>/g;
 
   for (const s of parsed.sessions ?? []) {
-    const failed = new Set();
-    for (const m of s.messages ?? []) for (const r of m.toolResults ?? []) if (r.isError) failed.add(r.forId);
+    // Where the source records results, a write counts only with a successful
+    // one: an error, or no result at all (an interrupted turn), authors nothing.
+    const results = new Map();
+    for (const m of s.messages ?? []) for (const r of m.toolResults ?? []) results.set(r.forId, !r.isError);
     for (const m of s.messages ?? []) {
       // Slash commands invoked
       if (m.role === "user" && m.textRedacted) {
@@ -184,7 +189,8 @@ export function computeAgenticLiteracy(parsed) {
         }
 
         // File paths touched (BUILDS)
-        const wrote = WRITES.has(name) && u.op !== "delete" && !failed.has(u.resultId ?? u.id);
+        const succeeded = results.size ? results.get(u.resultId ?? u.id) === true : true;
+        const wrote = WRITES.has(name) && u.op !== "delete" && succeeded;
         const fp = u.path ? absolute(u.path, s.cwdRedacted) : "";
         if (fp && wrote) {
           if (SKILL_RE.test(fp)) skillsAuthored.add(fp);

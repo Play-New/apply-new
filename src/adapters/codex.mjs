@@ -146,6 +146,17 @@ function buildFunctionCallResult(payload) {
   return { forId: payload.call_id, isError, bytes: output.length };
 }
 
+// The text of an apply_patch result: a JSON string {"output": "..."} or plain.
+function patchOutputText(output) {
+  if (typeof output !== "string") return "";
+  try {
+    const inner = JSON.parse(output);
+    return typeof inner?.output === "string" ? inner.output.trim() : output.trim();
+  } catch {
+    return output.trim();
+  }
+}
+
 // custom_tool_call_output → toolResult (apply_patch's own result record).
 // Unlike function_call_output there's no "Exit code" convention; when a
 // `status` field is present, anything but "completed" is an error, else we
@@ -420,7 +431,13 @@ export function readCodex(root) {
           }
           case "custom_tool_call_output": {
             if (!turn) break;
-            turn.toolResults.push(buildCustomToolResult(payload));
+            const result = buildCustomToolResult(payload);
+            // apply_patch reports success in words ("Success. Updated the
+            // following files"); with no status field, anything else failed.
+            if (!("status" in payload) && turn.toolUses.some((u) => u.resultId === payload.call_id)) {
+              result.isError = !/^Success\b/.test(patchOutputText(payload.output));
+            }
+            turn.toolResults.push(result);
             break;
           }
           default:

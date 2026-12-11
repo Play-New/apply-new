@@ -50,6 +50,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readCodex } from "../src/adapters/codex.mjs";
+import { readClaudeCode } from "../src/adapters/claude-code.mjs";
 import { renderMarkdown } from "../src/profile.mjs";
 import { baseProfile } from "./factories.mjs";
 
@@ -120,4 +121,47 @@ test("the rendered BUILDS block names both project memory files", () => {
     designs: { plansFirst: 0, subtaskTracking: 0, clarifies: 0 },
   };
   assert.match(renderMarkdown(p), /Project memory files \(CLAUDE\.md, AGENTS\.md\): 1/);
+});
+
+test("codex: a patch result with no status counts only when it reports success", () => {
+  const ok = codexBuilds("*** Add File: skills/review/SKILL.md\n+x", { output: JSON.stringify({ output: "Success. Updated the following files:\nA skills/review/SKILL.md\n" }) });
+  const bad = codexBuilds("*** Add File: skills/review/SKILL.md\n+x", { output: JSON.stringify({ output: "patch failed: context mismatch" }) });
+  assert.equal(ok.skillsAuthored, 1);
+  assert.equal(bad.skillsAuthored, 0);
+});
+
+test("a write with no result, in a session that records results, authors nothing", () => {
+  const b = computeAgenticLiteracy({
+    sessions: [{
+      messages: [
+        { role: "assistant", toolUses: [{ id: "t1", name: "Read", path: "/x/README.md" }, { id: "t2", name: "Write", path: "/x/AGENTS.md" }] },
+        { role: "user", toolUses: [], toolResults: [{ forId: "t1", isError: false, bytes: 1 }] },
+      ],
+    }],
+  }).builds;
+  assert.equal(b.projectMemoryFiles, 0);
+});
+
+test("claude code adapter: an is_error tool_result keeps the write from counting", () => {
+  const root = mkdtempSync(join(tmpdir(), "builds-cc-"));
+  try {
+    const dir = join(root, "-Users-dee-proj");
+    mkdirSync(dir, { recursive: true });
+    const base = { sessionId: "s1", cwd: "/Users/dee/proj", entrypoint: "cli" };
+    const lines = [
+      { ...base, type: "assistant", uuid: "a1", parentUuid: null, timestamp: "2026-05-01T10:00:00.000Z", message: { role: "assistant", content: [{ type: "tool_use", id: "tw", name: "Write", input: { file_path: "/Users/dee/proj/AGENTS.md" } }] } },
+      { ...base, type: "user", uuid: "u1", parentUuid: "a1", timestamp: "2026-05-01T10:00:01.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tw", is_error: true, content: "denied" }] } },
+    ];
+    writeFileSync(join(dir, "s1.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    assert.equal(computeAgenticLiteracy(readClaudeCode(root)).builds.projectMemoryFiles, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AGENTS.md and ./AGENTS.md in one checkout are one file", () => {
+  const b = computeAgenticLiteracy({
+    sessions: [{ cwdRedacted: "/Users/⟨user⟩/a", messages: [{ role: "assistant", toolUses: [{ name: "Edit", path: "AGENTS.md" }, { name: "Edit", path: "./AGENTS.md" }] }] }],
+  }).builds;
+  assert.equal(b.projectMemoryFiles, 1);
 });
