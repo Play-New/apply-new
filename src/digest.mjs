@@ -6,8 +6,9 @@
 // learning trajectory (what was searched for). Everything stays redacted and
 // keyed by repo, so worktrees of one product collapse into one project.
 
-import { readFileSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join, dirname, basename, resolve } from "node:path";
+import { redactText } from "./redact.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 const month = (iso) => (iso ? new Date(ms(iso)).toISOString().slice(0, 7) : null);
@@ -102,14 +103,47 @@ const readJSON = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } ca
 // entry (the repo boundary). A session run in a subdir (e.g. apps/web) thus
 // scans the whole repo, not just its corner. Falls back to the dir itself.
 function findRepoRoot(cwd) {
+  return gitRoot(cwd) ?? cwd;
+}
+
+function gitRoot(cwd) {
   let dir = cwd;
   for (let i = 0; i < 64 && dir; i++) {
     if (existsSync(join(dir, ".git"))) return dir;
-    const parent = dir.slice(0, dir.lastIndexOf("/"));
-    if (!parent || parent === dir) break;
+    const parent = dirname(dir);
+    if (parent === dir) break;
     dir = parent;
   }
-  return cwd;
+  return null;
+}
+
+// A linked worktree's .git is a file, "gitdir: <main>/.git/worktrees/<name>";
+// the product is the main repository, whatever the worktree folder is called.
+function mainRepoRoot(root) {
+  const dotGit = join(root, ".git");
+  if (!statSync(dotGit).isFile()) return root;
+  const m = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+?)\s*$/m);
+  const gitdir = m && resolve(root, m[1]).replace(/\\/g, "/");
+  const wt = gitdir?.match(/^(.*)\/\.git\/worktrees\/[^/]+\/?$/);
+  return wt ? wt[1] : root;
+}
+
+// The product a session belongs to: the main repository it ran in, while its
+// folder still exists on this machine; otherwise the path-based guess. The
+// name comes from the raw path, so it is redacted like the path it replaces:
+// it reaches the narrative input.
+export function productKey(cwdRaw, cwdRedacted) {
+  const root = cwdRaw && existsSync(cwdRaw) ? gitRoot(cwdRaw) : null;
+  if (root) {
+    let main = root;
+    try {
+      main = mainRepoRoot(root);
+    } catch {
+      // An unreadable .git file: the worktree folder is still a fair name.
+    }
+    return redactText(basename(main)) || "unknown";
+  }
+  return repoKey(cwdRedacted || cwdRaw || "");
 }
 
 function listDirs(parent) {
@@ -355,7 +389,7 @@ export function buildDigest(parsed) {
   for (const s of parsed.sessions) {
     const cwd = s.cwdRaw || s.cwdRedacted || "";
     if (isEphemeral(cwd)) continue;
-    const key = repoKey(s.cwdRedacted || cwd);
+    const key = productKey(s.cwdRaw, s.cwdRedacted);
     if (!byRepo.has(key)) {
       byRepo.set(key, {
         repo: key, cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
