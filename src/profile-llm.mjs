@@ -37,7 +37,7 @@ You may also receive an AGENTIC_LITERACY block with three groups of counts:
   - uses: sub-agent delegations, task-tracking events, slash commands (built-in vs custom), MCP servers (public vs custom).
   - builds: skills / commands / agents / hooks authored, CLAUDE.md and AGENTS.md files written.
   - designs: ExitPlanMode, TodoWrite, AskUserQuestion invocations.
-Write 2-3 sentences in agentic_literacy.narrative describing how mature this person is in the agentic stack. Mention concretely what they do (e.g. "has authored custom commands"; "integrates a custom MCP server"; "orchestrates extensively via sub-agents"; "tracks-while-running rather than plans-first"). **NEVER name any custom skill, custom command, custom MCP server, project, client, or company** — only describe in the abstract. Evidence-based, no labels.
+Write 2-3 sentences in agentic_literacy.narrative describing what the logs show this person doing with their agent setup. Name actions, with counts where the input has them (e.g. "has authored custom commands"; "integrates a custom MCP server"; "orchestrates extensively via sub-agents"; "tracks-while-running rather than plans-first"). **NEVER name any custom skill, custom command, custom MCP server, project, client, or company** — only describe in the abstract. Evidence-based, no labels.
 
 You also receive an AI_RELATIONSHIP block with a numeric split on a single continuous axis with two poles:
   - directing: treats the model like a careful junior, with long structured prompts, file paths, numbered steps, acceptance criteria.
@@ -52,7 +52,7 @@ Reply ONLY with a valid JSON in this shape:
   "domains": [ { "label": "abstract field of work, no proper names", "products": 0, "sessions": 0, "note": "1 short clause of evidence (optional)" } ],
   "cognitive": { "narrative": "4-6 sentences on the cognitive profile: decomposition, verification, error handling, orchestration, risk, calibrated trust in AI" },
   "ai_relationship": { "narrative": "2-3 sentences on when they pick directing vs co-thinking mode" },
-  "agentic_literacy": { "narrative": "2-3 sentences on agentic-stack maturity. No proper names." },
+  "agentic_literacy": { "narrative": "2-3 sentences on what the person does with their agent setup, with counts. No proper names, no judgment of level." },
   "intensity": { "narrative": "1-2 sentences on how deeply Claude is embedded in their daily workflow." },
   "distribution": { "narrative": "1-2 sentences on how they spread work across products: breadth vs depth, and what it implies about how they engage." },
   "trajectory": {
