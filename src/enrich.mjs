@@ -6,9 +6,10 @@
 // MUST NOT be copied into the sent bundle — the LLM consumes it and emits an
 // anonymized, context-only description.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { readLocal } from "./local-file.mjs";
 
 // git with the folder as an argument, never through a shell: the folder name
 // comes from the logs. Bounded, so a slow or huge repository cannot hang a run.
@@ -31,13 +32,6 @@ function pkgDir(root) {
   return root;
 }
 
-const readMaybe = (p, cap = 1800) => {
-  try {
-    return existsSync(p) ? readFileSync(p, "utf8").slice(0, cap) : null;
-  } catch {
-    return null;
-  }
-};
 
 // resolvedRoot: the repository the digest resolved for this product. Without
 // one, only the session's own folder is read, never a folder above it: that
@@ -51,19 +45,15 @@ export function enrichRepo(cwdRaw, resolvedRoot = null) {
 
   // package.json: name, description, dependency names (the stack).
   try {
-    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    const pkg = JSON.parse(readLocal(root, join(dir, "package.json"), 1 << 20));
     out.pkgName = pkg.name || null;
     out.pkgDescription = pkg.description || null;
     out.deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).slice(0, 60);
   } catch {}
 
   // Project self-description.
-  out.doc =
-    readMaybe(join(dir, "CLAUDE.md")) ||
-    readMaybe(join(root, "CLAUDE.md")) ||
-    readMaybe(join(dir, "README.md")) ||
-    readMaybe(join(root, "README.md")) ||
-    null;
+  const doc = (p) => readLocal(root, p, 1800);
+  out.doc = doc(join(dir, "CLAUDE.md")) || doc(join(root, "CLAUDE.md")) || doc(join(dir, "README.md")) || doc(join(root, "README.md")) || null;
 
   // What actually shipped (commit subjects), and recency.
   try {

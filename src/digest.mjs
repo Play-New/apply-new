@@ -9,6 +9,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, basename, resolve, relative, posix } from "node:path";
 import { redactText } from "./redact.mjs";
+import { readLocal } from "./local-file.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 const month = (iso) => (iso ? new Date(ms(iso)).toISOString().slice(0, 7) : null);
@@ -116,7 +117,7 @@ const DEP_LABELS = [
   [/^prisma$|@prisma/, "Prisma"], [/drizzle-orm/, "Drizzle"],
 ];
 
-const readJSON = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
+const readJSON = (root, p) => { try { return JSON.parse(readLocal(root, p, 1 << 20)); } catch { return null; } };
 
 // Resolve a working dir to its repo root: the nearest ancestor holding a .git
 // entry (the repo boundary). A session run in a subdir (e.g. apps/web) thus
@@ -206,14 +207,14 @@ function workspaceDirs(root, rootPkg) {
 function workspaceDepNames(root) {
   const names = new Set();
   const rootPkgPath = join(root, "package.json");
-  const rootPkg = readJSON(rootPkgPath);
+  const rootPkg = readJSON(root, rootPkgPath);
   const pkgPaths = rootPkg ? [rootPkgPath] : [];
   for (const d of workspaceDirs(root, rootPkg)) {
     const pj = join(d, "package.json");
     if (existsSync(pj)) pkgPaths.push(pj);
   }
   for (const pj of pkgPaths) {
-    const j = readJSON(pj);
+    const j = readJSON(root, pj);
     if (j) for (const k of Object.keys({ ...(j.dependencies || {}), ...(j.devDependencies || {}) })) names.add(k.toLowerCase());
   }
   return names;
