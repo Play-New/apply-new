@@ -44,3 +44,66 @@ test("everything except repoLabel survives byte-identical", () => {
   delete expected.otherProjects[0].repoLabel;
   assert.deepEqual(payload, expected);
 });
+
+// What leaves is built field by field: an extra field added to candidate.json
+// by hand or by the model stays on the machine, and so does a file's local path.
+import { mkdtempSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { readAttachment, endpointFor, submitProfile } from "../src/submit.mjs";
+
+test("unknown fields at any level never leave", () => {
+  const input = profile();
+  input.secretNote = "client: ACME";
+  input.contact.phone = "+39 333";
+  input.domains = [{ label: "fintech", products: 1, sessions: 5, client: "ACME" }];
+  input.projects[0].privateNotes = "ACME billing";
+  input.otherProjects[0].path = "/Users/x/acme";
+  const out = JSON.stringify(buildPayload(input));
+  assert.doesNotMatch(out, /ACME|acme|\+39/);
+});
+
+test("a file artifact leaves as its name, never its local path", () => {
+  const input = profile();
+  input.projects[0].artifact = { type: "file", path: "/Users/x/Clients/acme/shot.png", label: "screenshot" };
+  assert.deepEqual(buildPayload(input).projects[0].artifact, { type: "file", name: "shot.png", label: "screenshot" });
+});
+
+test("an attachment is sent only if it is a regular, visible file under the cap", () => {
+  const d = mkdtempSync(join(tmpdir(), "attach-"));
+  try {
+    writeFileSync(join(d, ".env"), "KEY=sk-live");
+    writeFileSync(join(d, "shot.png"), "png");
+    assert.match(readAttachment(join(d, ".env")).error, /hidden/);
+    assert.equal(readAttachment(join(d, "shot.png")).bytes.toString(), "png");
+    assert.match(readAttachment(d).error, /regular/);
+    let linked = true;
+    try { symlinkSync(join(d, ".env"), join(d, "notes.txt")); } catch { linked = false; }
+    if (linked) assert.match(readAttachment(join(d, "notes.txt")).error, /hidden/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("a remote endpoint must use https; localhost may use http", () => {
+  assert.throws(() => endpointFor("http://intake.example.com/api"), /https/);
+  assert.equal(endpointFor("http://localhost:3000/api").hostname, "localhost");
+  assert.equal(endpointFor("https://intake.example.com/api").protocol, "https:");
+});
+
+test("submitProfile sends the object it is given, with a deadline", async () => {
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), init, body: JSON.parse(await init.body.get("profile").text()) });
+    return new Response(JSON.stringify({ id: "a1" }), { status: 200 });
+  };
+  try {
+    const res = await submitProfile(profile(), { endpoint: "https://intake.example.com/api" });
+    assert.equal(res.id, "a1");
+    assert.ok(seen[0].init.signal instanceof AbortSignal);
+    assert.equal(seen[0].body.volume.sessions, 8);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
