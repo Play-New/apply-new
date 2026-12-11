@@ -262,7 +262,7 @@ function discoverSessions(root, acc) {
   const out = [];
   let level1;
   try {
-    level1 = readdirSync(root, { withFileTypes: true });
+    level1 = readdirSync(root, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   } catch {
     acc.discoveryErrors++;
     return out;
@@ -271,7 +271,7 @@ function discoverSessions(root, acc) {
     if (!d1.isDirectory()) continue;
     let level2;
     try {
-      level2 = readdirSync(join(root, d1.name), { withFileTypes: true });
+      level2 = readdirSync(join(root, d1.name), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     } catch {
       acc.discoveryErrors++;
       continue;
