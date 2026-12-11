@@ -51,6 +51,7 @@ import { computeAgenticLiteracy } from "../src/agentic-literacy.mjs";
 import { computeIntensity } from "../src/intensity.mjs";
 import { computeDistribution } from "../src/distribution.mjs";
 import { DEFAULT_TZ } from "../src/days.mjs";
+import { rebuildFromLogs } from "../src/rebuild.mjs";
 
 // Friendly Node floor (package.json `engines` is advisory only when invoked
 // as `node bin/apply-new.mjs`). Imports hoist and evaluate before this line
@@ -306,6 +307,18 @@ async function cmdSubmit() {
   }
   const profile = JSON.parse(readFileSync(profilePath, "utf8"));
   const c = profile.contact || {};
+  // Re-derive from the SAME source mix the profile was generated from (see
+  // sourceFlags()'s comment for why this must never drift), whichever roots
+  // exist: a Codex-only candidate has no Claude Code folder.
+  let root = flag("root", join(homedir(), ".claude", "projects"));
+  if (flag("project")) root = join(root, flag("project"));
+  const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
+  const sessionsRead = parsed.sessions.length;
+  const tz = profile.intensity?.timezone || DEFAULT_TZ;
+  // What leaves: the file's prose, project choice and artifacts over numbers
+  // rebuilt from the logs now. The checks below still read the file, so an
+  // edited number is reported, not just silently replaced.
+  const outgoing = sessionsRead ? rebuildFromLogs(profile, parsed, { tz }) : profile;
 
   console.log(`\napply-new submit\n`);
   console.log(`About to submit to Play New:`);
@@ -315,12 +328,13 @@ async function cmdSubmit() {
   console.log(`  profile: ${profile.volume?.sessions} sessions, ${profile.volume?.products} products`);
   console.log(`  artifacts: ${(profile.projects || []).filter((p) => p.artifact).length}`);
   console.log(`\nNOT submitted: raw logs, local repo context, third-party proper names.`);
+  console.log(`Every number is sent as rebuilt from your logs now; your prose, project choice and artifacts come from the file.`);
   console.log(`Repository names (repoLabel) are stripped from the payload before it leaves your machine.`);
   console.log(`Inspect the exact outgoing payload:  apply-new submit --dry-run`);
 
   // Pre-flight groundedness: how much of the prose is anchored in the data.
   // Recomputed on the file as it is NOW, not trusted from the embedded score.
-  const g = assessGroundedness(profile);
+  const g = assessGroundedness(outgoing);
   console.log(`\nGroundedness check`);
   if (g.score == null) {
     console.log(`  not enough verifiable anchors in the prose (n/a)`);
@@ -342,18 +356,11 @@ async function cmdSubmit() {
   console.log(`\nConsistency check`);
   const issues = [...assessStructure(profile).issues];
   let excessClaims = 0;
-  let root = flag("root", join(homedir(), ".claude", "projects"));
-  if (flag("project")) root = join(root, flag("project"));
-  // Re-derive from the SAME source mix the profile was generated from (see
-  // sourceFlags()'s comment for why this must never drift), whichever roots
-  // exist: a Codex-only candidate has no Claude Code folder.
-  const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
-  const sessionsRead = parsed.sessions.length;
   if (sessionsRead) {
     const digest = buildDigest(parsed);
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
-    const intensity = computeIntensity(parsed, { tz: profile.intensity?.timezone || DEFAULT_TZ });
+    const intensity = computeIntensity(parsed, { tz });
     const logs = assessAgainstLogs(profile, digest.projects, { intensity, headless: parsed.headless });
     issues.push(...logs.issues);
     excessClaims = logs.excessClaims || 0;
@@ -408,7 +415,7 @@ async function cmdSubmit() {
   // would be blocked: inspection is the point; the exit code says which.
   if (has("dry-run")) {
     const previewPath = join(process.cwd(), OUT_DIR, "payload-preview.json");
-    writeFileSync(previewPath, JSON.stringify(buildPayload(profile), null, 2) + "\n");
+    writeFileSync(previewPath, JSON.stringify(buildPayload(outgoing), null, 2) + "\n");
     console.log(`\nWrote ${OUT_DIR}/payload-preview.json — the exact JSON \`submit --yes\` would POST (repository names stripped). Nothing was sent.`);
     const fileArtifacts = (profile.projects ?? []).filter((p) => p.artifact?.type === "file" && p.artifact.path);
     if (fileArtifacts.length) {
@@ -437,7 +444,7 @@ async function cmdSubmit() {
 
   const endpoint = flag("endpoint");
   try {
-    const res = await submitProfile(profile, { endpoint });
+    const res = await submitProfile(outgoing, { endpoint });
     console.log(`\nSubmitted. id: ${res.id || "(n/a)"}, status: ${res.status || "ok"}`);
   } catch (e) {
     console.error(`\nSubmit failed: ${e.message}`);

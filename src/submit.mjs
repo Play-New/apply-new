@@ -20,7 +20,8 @@ const TOP = ["schema", "generatedAt", "contact", "window", "volume", "sources", 
   "otherProjects", "cognitive", "aiRelationship", "agenticLiteracy", "intensity", "distribution", "trajectory",
   "stackAdopted", "authenticity", "groundedness"];
 const CONTACT = ["name", "email", "city", "status"];
-const DOMAIN = ["label", "products", "sessions", "note"];
+// Domain counts come from the model's grouping and cannot be re-derived.
+const DOMAIN = ["label", "note"];
 const PROJECT = ["id", "selected", "type", "domain", "span", "sessions", "did", "whyRepresentative", "tech", "landing", "metrics"];
 const OTHER = ["type", "span", "sessions", "includedBy"];
 
