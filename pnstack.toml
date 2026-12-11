@@ -2,6 +2,11 @@ version = "0.4.4"
 base = "main"
 docs = ["docs/**", "*.md"]
 
+# The single required context of the CI matrix (.github/workflows/test.yml).
+[merge]
+checks = ["tests-pass"]
+method = "squash"
+
 [profile]
 name = "playnew"
 repo = "https://github.com/Play-New/pnstack-profile"
