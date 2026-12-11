@@ -10,7 +10,7 @@ import { basename } from "node:path";
 
 // Play New intake lives inside the play-new-dashboard at /api/apply on the
 // canonical host. Override via PLAYNEW_INTAKE_URL or --endpoint for staging/local.
-const DEFAULT_ENDPOINT = "https://intelligence.playnew.com/api/apply";
+const DEFAULT_ENDPOINT = "https://dashboard.playnew.com/api/apply";
 const DEADLINE_MS = 60_000;
 const MAX_ATTACHMENT = 10 * 1024 * 1024;
 
