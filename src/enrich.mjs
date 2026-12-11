@@ -37,10 +37,12 @@ const readMaybe = (p, cap = 1800) => {
   }
 };
 
-export function enrichRepo(cwdRaw) {
+// root: the repository the digest resolved for this product, when it did; the
+// path regex alone can land on the folder that holds several repositories.
+export function enrichRepo(cwdRaw, resolvedRoot = null) {
   const out = { found: false };
-  if (!cwdRaw) return out;
-  const root = repoRoot(cwdRaw);
+  if (!cwdRaw && !resolvedRoot) return out;
+  const root = resolvedRoot ?? repoRoot(cwdRaw);
   if (!existsSync(root)) return out;
   out.found = true;
   const dir = pkgDir(root);

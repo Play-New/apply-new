@@ -129,21 +129,32 @@ function mainRepoRoot(root) {
 }
 
 // The product a session belongs to: the main repository it ran in, while its
-// folder still exists on this machine; otherwise the path-based guess. The
-// name comes from the raw path, so it is redacted like the path it replaces:
-// it reaches the narrative input.
-export function productKey(cwdRaw, cwdRedacted) {
-  const root = cwdRaw && existsSync(cwdRaw) ? gitRoot(cwdRaw) : null;
-  if (root) {
-    let main = root;
+// folder still exists on this machine; otherwise the path-based guess.
+//   id     private clustering key (the main repository's path; local only)
+//   label  the name shown to the candidate and sent to the narrative model,
+//          redacted because it comes from the raw path
+//   parent the parent folder's name, to tell apart two repositories with one name
+//   anchor the checkout folder's name, where file paths are cut into code areas
+//   root   the main repository's path, for local enrichment
+export function resolveProduct(cwdRaw, cwdRedacted) {
+  const checkout = cwdRaw && existsSync(cwdRaw) ? gitRoot(cwdRaw) : null;
+  if (checkout) {
+    let main = checkout;
     try {
-      main = mainRepoRoot(root);
+      main = mainRepoRoot(checkout);
     } catch {
       // An unreadable .git file: the worktree folder is still a fair name.
     }
-    return redactText(basename(main)) || "unknown";
+    return {
+      id: `git:${main}`,
+      label: redactText(basename(main)) || "unknown",
+      parent: redactText(basename(dirname(main))),
+      anchor: redactText(basename(checkout)),
+      root: main,
+    };
   }
-  return repoKey(cwdRedacted || cwdRaw || "");
+  const key = repoKey(cwdRedacted || cwdRaw || "");
+  return { id: `path:${key}`, label: key, parent: "", anchor: key, root: null };
 }
 
 function listDirs(parent) {
@@ -383,16 +394,23 @@ function countDispatch(cmds) {
   return n;
 }
 
-export function buildDigest(parsed) {
+// opts.products: { [cwd]: resolveProduct result } saved by an earlier run. A
+// folder resolved once keeps that product, so removing a worktree between
+// generate and submit does not move its sessions. The digest returns the map
+// it used, extended with every folder it resolved.
+export function buildDigest(parsed, opts = {}) {
   const byRepo = new Map();
+  const products = { ...(opts.products ?? {}) };
 
   for (const s of parsed.sessions) {
     const cwd = s.cwdRaw || s.cwdRedacted || "";
     if (isEphemeral(cwd)) continue;
-    const key = productKey(s.cwdRaw, s.cwdRedacted);
+    const product = (products[cwd] ??= resolveProduct(s.cwdRaw, s.cwdRedacted));
+    const key = product.id;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
-        repo: key, cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
+        repo: product.label, parent: product.parent, root: product.root,
+        cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
         delegation: 0, planning: 0, firstTs: null, lastTs: null,
       });
@@ -424,7 +442,7 @@ export function buildDigest(parsed) {
         p.toolHist[u.name] = (p.toolHist[u.name] || 0) + 1;
         if (DELEGATION.has(u.name)) p.delegation++;
         if (PLANNING.has(u.name)) p.planning++;
-        const area = u.path ? toArea(u.path, key) : null;
+        const area = u.path ? toArea(u.path, product.anchor) : null;
         if (area) p.areas[area] = (p.areas[area] || 0) + 1;
         if (u.path) { const e = fileExt(u.path); if (e) p.exts[e] = (p.exts[e] || 0) + 1; }
         if (u.cmd) p.cmds.push(u.cmd);
@@ -432,6 +450,12 @@ export function buildDigest(parsed) {
       }
     }
   }
+
+  // Two repositories with one folder name stay two products: each label
+  // shared by more than one product takes its parent folder.
+  const seen = {};
+  for (const p of byRepo.values()) seen[p.repo] = (seen[p.repo] ?? 0) + 1;
+  for (const p of byRepo.values()) if (seen[p.repo] > 1 && p.parent) p.repo = `${p.parent}/${p.repo}`;
 
   const projects = [...byRepo.values()]
     .sort((a, b) => b.sessions - a.sessions)
@@ -466,6 +490,7 @@ export function buildDigest(parsed) {
       return {
         repo: p.repo,
         cwdRaw, // local-only; first existing cwd in the cluster
+        root: p.root, // local-only; the main repository, for enrichment
         type: classify(ctx),
         // Null when no message carried a timestamp — never the epoch. A
         // fabricated "1970-01" is a claimed date the logs can't back.
@@ -516,7 +541,7 @@ export function buildDigest(parsed) {
       };
     });
 
-  return { source: parsed.source, projectCount: projects.length, projects };
+  return { source: parsed.source, projectCount: projects.length, projects, products };
 }
 
 function samplePrompts(prompts, max = 8, cap = 300) {
