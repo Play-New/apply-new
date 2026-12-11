@@ -1,0 +1,42 @@
+version = "0.4.4"
+base = "main"
+docs = ["docs/**", "*.md"]
+
+# The single required context of the CI matrix (.github/workflows/test.yml).
+[merge]
+checks = ["tests-pass"]
+method = "squash"
+
+[profile]
+name = "playnew"
+repo = "https://github.com/Play-New/pnstack-profile"
+revision = "34d2174b8ea91f3fbda12647fd951a6deac46130"
+
+# A2: no lint, format or type command found. Uncomment this step and give it your command.
+# [[step]]
+# gate = "A2"
+# name = "statics"
+# run = ["your", "command"]
+
+[[step]]
+gate = "A3"
+name = "test"
+run = ["npm", "run", "test"]
+
+# A4: init proposes no migration command. Uncomment this step and give it your command.
+# [[step]]
+# gate = "A4"
+# name = "migration-check"
+# run = ["your", "command"]
+
+# A5: init proposes no performance command. Uncomment this step and give it your command.
+# [[step]]
+# gate = "A5"
+# name = "performance"
+# run = ["your", "command"]
+
+# A6: init proposes no offline eval command. Uncomment this step and give it your command.
+# [[step]]
+# gate = "A6"
+# name = "evals"
+# run = ["your", "command"]
