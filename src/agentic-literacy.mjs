@@ -157,14 +157,14 @@ export function computeAgenticLiteracy(parsed) {
     for (const m of s.messages ?? []) for (const r of m.toolResults ?? []) results.set(r.forId, !r.isError);
     for (const m of s.messages ?? []) {
       // Slash commands invoked
-      if (m.role === "user" && m.textRedacted) {
-        for (const match of m.textRedacted.matchAll(SLASH_RE)) {
-          const cmd = match[1];
-          if (classifySlash(cmd) === "builtin") builtinSlashCount++;
-          else {
-            customSlashSet.add(cmd);
-            customSlashInvocations++;
-          }
+      // The Claude Code adapter reads commands before stripping their wrappers;
+      // other sources still carry them in the text.
+      const slash = m.role !== "user" ? [] : m.slashCommands ?? [...(m.textRedacted ?? "").matchAll(SLASH_RE)].map((x) => x[1]);
+      for (const cmd of slash) {
+        if (classifySlash(cmd) === "builtin") builtinSlashCount++;
+        else {
+          customSlashSet.add(cmd);
+          customSlashInvocations++;
         }
       }
 
