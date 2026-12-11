@@ -7,7 +7,7 @@
 // keyed by repo, so worktrees of one product collapse into one project.
 
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
-import { join, dirname, basename, resolve, relative } from "node:path";
+import { join, dirname, basename, resolve, relative, posix } from "node:path";
 import { redactText } from "./redact.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
@@ -39,15 +39,22 @@ function toArea(path, key) {
   return areaOf(path.slice(i + key.length + 2));
 }
 
-// The same cut for a session whose checkout is known: a path inside the
-// checkout, or one relative to it. Anything else is not this product's code.
-function toAreaIn(path, checkout) {
-  if (path.startsWith(checkout + "/")) return areaOf(path.slice(checkout.length + 1));
-  if (!path.startsWith("/") && !/^[A-Za-z]:\//.test(path)) return areaOf(path.replace(/^\.\//, ""));
-  return null;
+// The same cut for a session whose checkout is known. A relative path is read
+// from the session's folder, then normalised, so "../x" and two spellings of
+// one file resolve before the checkout test; anything outside is not this
+// product's code.
+function toAreaIn(path, checkout, cwd) {
+  const abs = path.startsWith("/") || /^[A-Za-z]:\//.test(path) || !cwd ? path : `${cwd}/${path}`;
+  const full = posix.normalize(abs);
+  return full.startsWith(checkout + "/") ? areaOf(full.slice(checkout.length + 1)) : null;
 }
 
+// An agent's own files (commands, skills, settings) are not product code, and
+// their names are counts only: they never become an area the narrative reads.
+const AGENT_FILE_RE = /^\.(?:claude|codex|agents|cursor|opencode|pi|kimi)\/|(?:^|\/)skills?\/[^/]+\/skill\.md$/i;
+
 function areaOf(rel) {
+  if (AGENT_FILE_RE.test(rel)) return null;
   let parts = rel.split("/").filter(Boolean);
   if (parts.length > 1 && /(-(app|web|api|server|client))$|^(apps|packages|src|web|app)$/.test(parts[0])) {
     parts = parts.slice(1);
@@ -457,7 +464,7 @@ export function buildDigest(parsed) {
         p.toolHist[u.name] = (p.toolHist[u.name] || 0) + 1;
         if (DELEGATION.has(u.name)) p.delegation++;
         if (PLANNING.has(u.name)) p.planning++;
-        const area = !u.path ? null : product.checkout ? toAreaIn(u.path, product.checkout) : toArea(u.path, product.label);
+        const area = !u.path ? null : product.checkout ? toAreaIn(u.path, product.checkout, s.cwdRedacted) : toArea(u.path, product.label);
         if (area) p.areas[area] = (p.areas[area] || 0) + 1;
         if (u.path) { const e = fileExt(u.path); if (e) p.exts[e] = (p.exts[e] || 0) + 1; }
         if (u.cmd) p.cmds.push(u.cmd);
