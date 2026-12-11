@@ -5,7 +5,7 @@
 // the one seam generate and submit share, and disclosed as a per-source count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync as mkdtempRaw, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readClaudeCode } from "../src/adapters/claude-code.mjs";
@@ -14,6 +14,11 @@ import { summarizeSources, renderMarkdown, assembleProfile } from "../src/profil
 import { assessAgainstLogs } from "../src/consistency.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
 import { baseProfile } from "./factories.mjs";
+
+// Every fixture folder is removed once the file's tests end.
+const made = [];
+const mkdtempSync = (prefix) => { const d = mkdtempRaw(prefix); made.push(d); return d; };
+test.after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
 const ONLY_CLAUDE = {
   opencode: { disabled: true },
@@ -136,4 +141,29 @@ test("readAllSources: files that hold only headless sessions leave the file list
   const root = claudeRoot([["s-cli", "cli"], ["h1", "sdk-cli"]]);
   const parsed = readAllSources({ claudeRoot: root, sources: ONLY_CLAUDE });
   assert.deepEqual(parsed.files.map((f) => f.relPath.split(/[\\/]/).pop()), ["s-cli.jsonl"]);
+});
+
+test("readAllSources: a headless Claude Code file never removes another source's file with the same relative path", () => {
+  const rel = join("2026", "05", "01");
+  const uuid = "11111111-2222-7333-8444-555555555555";
+  const cc = mkdtempSync(join(tmpdir(), "cc-collide-"));
+  const cx = mkdtempSync(join(tmpdir(), "cx-collide-"));
+  try {
+    mkdirSync(join(cc, rel), { recursive: true });
+    session(join(cc, rel), `rollout-${uuid}`, "sdk-cli");
+    mkdirSync(join(cx, rel), { recursive: true });
+    const T = (s) => `2026-05-01T10:00:0${s}.000Z`;
+    const lines = [
+      { timestamp: T(0), type: "session_meta", payload: { id: "cx1", cwd: "/Users/dee/proj", originator: "codex-tui", cli_version: "0.60.0" } },
+      { timestamp: T(1), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "fix the build" }] } },
+    ];
+    writeFileSync(join(cx, rel, `rollout-${uuid}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n{not json\n");
+    const parsed = readAllSources({ claudeRoot: cc, sources: { ...ONLY_CLAUDE, codex: { root: cx } } });
+    assert.equal(parsed.headless["claude-code"], 1);
+    assert.ok(parsed.sessions.some((s) => s.source === "codex"), "the codex session is read");
+    assert.ok(parsed.files.some((f) => f.malformed > 0), "the codex file, with its malformed line, stays in the file list");
+  } finally {
+    rmSync(cc, { recursive: true, force: true });
+    rmSync(cx, { recursive: true, force: true });
+  }
 });
