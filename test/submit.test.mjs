@@ -107,3 +107,15 @@ test("submitProfile sends the object it is given, with a deadline", async () => 
     globalThis.fetch = real;
   }
 });
+
+// The intake moved with the dashboard; the old host answers 401 to every
+// candidate, so a stale default silently loses submissions.
+test("the default intake is the dashboard's /api/apply", () => {
+  const saved = process.env.PLAYNEW_INTAKE_URL;
+  delete process.env.PLAYNEW_INTAKE_URL;
+  try {
+    assert.equal(endpointFor().href, "https://dashboard.playnew.com/api/apply");
+  } finally {
+    if (saved !== undefined) process.env.PLAYNEW_INTAKE_URL = saved;
+  }
+});
