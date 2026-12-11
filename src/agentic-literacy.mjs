@@ -13,6 +13,7 @@
 //     AGENTS.md). Distinguishes "uses AI" from "builds with AI".
 //   - DESIGNS: structural patterns in how work is decomposed (ExitPlanMode,
 //     TodoWrite, AskUserQuestion). Captures planning style.
+import { posix } from "node:path";
 
 // ── Whitelists (built-in / public) ────────────────────────────────────────
 
@@ -110,10 +111,13 @@ const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 // A patch may name files relative to the checkout: anchor them there, so the
 // patterns match and two checkouts' AGENTS.md stay two files.
 const absolute = (path, cwd) => {
-  if (path.startsWith("/") || /^[A-Za-z]:\//.test(path)) return path;
-  const rel = path.replace(/^(?:\.\/)+/, "");
-  return cwd ? `${cwd.replace(/\/$/, "")}/${rel}` : rel;
+  const full = path.startsWith("/") || /^[A-Za-z]:\//.test(path) || !cwd ? path : `${cwd.replace(/\/$/, "")}/${path}`;
+  return posix.normalize(full);
 };
+
+// Sources that log a result for every tool call: there a write with no
+// result (a turn cut off mid-call) did not happen.
+const ALWAYS_RESULTS = new Set(["claude-code", "codex", "opencode", "kimi"]);
 const COMMAND_RE = /\/\.claude\/commands?\/[^/]+\.md$/;
 const AGENT_RE = /\/\.claude\/agents?\/[^/]+\.md$/;
 const HOOK_RE = /\/\.claude\/(hooks?|settings)\.?(json|md)?$/;
@@ -189,7 +193,7 @@ export function computeAgenticLiteracy(parsed) {
         }
 
         // File paths touched (BUILDS)
-        const succeeded = results.size ? results.get(u.resultId ?? u.id) === true : true;
+        const succeeded = results.size || ALWAYS_RESULTS.has(s.source) ? results.get(u.resultId ?? u.id) === true : true;
         const wrote = WRITES.has(name) && u.op !== "delete" && succeeded;
         const fp = u.path ? absolute(u.path, s.cwdRedacted) : "";
         if (fp && wrote) {
