@@ -92,6 +92,7 @@ function sourceFlags() {
     pi: { root: flag("pi-root"), disabled: has("no-pi") },
     cursor: { root: flag("cursor-root"), disabled: has("no-cursor") },
     kimi: { root: flag("kimi-root"), disabled: has("no-kimi") },
+    antigravity: { root: flag("antigravity-root"), disabled: has("no-antigravity") },
   };
 }
 
@@ -144,6 +145,8 @@ async function loadProfileInputs(out) {
   if (cu.length) console.log(`      cursor:      ${cu.length} sessions`);
   const ki = parsed.sessions.filter(s => s.source === "kimi");
   if (ki.length) console.log(`      kimi:        ${ki.length} sessions`);
+  const ag = parsed.sessions.filter(s => s.source === "antigravity");
+  if (ag.length) console.log(`      antigravity: ${ag.length} sessions${ag.every((s) => !s.cwdRaw) ? " (working folders unknown: needs Node >= 22.5)" : ""}`);
 
   // Timezone the day-based counts (activeDays, streak) are bucketed in. Default
   // UTC (machine-independent); recorded in the profile so the count reproduces.

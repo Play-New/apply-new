@@ -37,8 +37,9 @@ The tool reads every supported agent CLI it finds on your machine and folds them
 | [![pi](https://img.shields.io/badge/pi-555?logo=pi&logoColor=white)](https://pi.dev) | `~/.pi/agent/sessions` | `--no-pi` | structural |
 | [![cursor-agent](https://img.shields.io/badge/cursor--agent-555?logo=cursor&logoColor=white)](https://cursor.com/cli) | `~/.cursor/chats` (sqlite; needs Node 22.5+, otherwise read as empty and disclosed) | `--no-cursor` | structural |
 | ![kimi-code](https://img.shields.io/badge/kimi--code-555?logo=moonshotai&logoColor=white) | `~/.kimi-code/sessions` | `--no-kimi` | structural |
+| ![Antigravity CLI](https://img.shields.io/badge/Antigravity_CLI-555?logo=google&logoColor=white) | `~/.gemini/antigravity-cli` (working folders from its sqlite index; need Node 22.5+, otherwise unknown) | `--no-antigravity` | structural |
 
-Every source normalizes into the same session model, so all six lenses below read them identically. Headless runs (Claude Code started by code, through the Agent SDK or `claude -p`) are pipelines, not a person at work: they are set aside before any lens reads the logs, and the `sources` block discloses how many there were. Each `--<source>-root <dir>` flag overrides the default location. What never gets opened per source (credential files, config, telemetry) is enumerated in [PRIVACY.md](PRIVACY.md). Gemini CLI and ChatGPT / Claude.ai exports are on the roadmap.
+Every source normalizes into the same session model, so all the lenses below read them identically. Headless runs (Claude Code started by code, through the Agent SDK or `claude -p`) are pipelines, not a person at work: they are set aside before any lens reads the logs, and the `sources` block discloses how many there were. Each `--<source>-root <dir>` flag overrides the default location. What never gets opened per source (credential files, config, telemetry) is enumerated in [PRIVACY.md](PRIVACY.md). Gemini CLI and ChatGPT / Claude.ai exports are on the roadmap.
 
 ## What we look at
 
@@ -110,7 +111,7 @@ npm test
 
 PRs and issues are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the rules
 that make this repo unusual (schema discipline, privacy boundaries, the
-[ADR-001](docs/adr/001-just-a-report.md) frame, the current six-source policy).
+[ADR-001](docs/adr/001-just-a-report.md) frame, the log-source policy).
 Security issues go privately via [SECURITY.md](SECURITY.md), never as public issues.
 
 ## License
