@@ -125,7 +125,8 @@ function mainRepoRoot(root) {
   const m = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+?)\s*$/m);
   const gitdir = m && resolve(root, m[1]).replace(/\\/g, "/");
   const wt = gitdir?.match(/^(.*)\/\.git\/worktrees\/[^/]+\/?$/);
-  return wt ? wt[1] : root;
+  // resolve() puts back native separators, so the id matches a direct visit.
+  return wt ? resolve(wt[1]) : root;
 }
 
 // The product a session belongs to: the main repository it ran in, while its
