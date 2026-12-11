@@ -404,6 +404,7 @@ export function renderMarkdown(p) {
     L.push(`- Custom skills/commands: ${a.uses.customSkillsCommands.distinct} distinct, ${a.uses.customSkillsCommands.invocations} invocations`);
     L.push(`- Public MCP servers: ${a.uses.publicMcp.servers} · ${a.uses.publicMcp.calls} calls`);
     L.push(`- Custom MCP servers: ${a.uses.customMcp.servers} · ${a.uses.customMcp.tools} tools · ${a.uses.customMcp.calls} calls`);
+    if (a.uses.headlessRuns) L.push(`- Headless agent runs: ${a.uses.headlessRuns.runs} from ${a.uses.headlessRuns.folders} folders · up to ${a.uses.headlessRuns.peakParallel} at once`);
     L.push(`\nBuilds`);
     L.push(`- Skills authored: ${a.builds.skillsAuthored}`);
     L.push(`- Commands authored: ${a.builds.commandsAuthored}`);

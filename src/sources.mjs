@@ -88,7 +88,19 @@ export function readAllSources({ claudeRoot, sources }) {
   const merged = kept.length > 1 ? mergeSources(...kept) : kept[0];
   const headless = {};
   for (const b of kept) for (const [k, n] of Object.entries(b.headless)) headless[k] = (headless[k] ?? 0) + n;
-  return { ...merged, headless };
+  const headlessRuns = headlessRunsOf(bundles.flatMap((b) => b.sessions.filter((s) => s.headless)));
+  return { ...merged, headless, headlessRuns };
+}
+
+// What orchestration evidence keeps of a headless run: where and when it ran.
+// Its prompts were written by a script, so no text is kept.
+export function headlessRunsOf(sessions) {
+  return sessions
+    .map((s) => {
+      const ts = (s.messages ?? []).map((m) => m.ts).filter(Boolean).sort();
+      return { source: s.source || "claude-code", folder: s.cwdRedacted || "", from: ts[0] ?? null, to: ts.at(-1) ?? null };
+    })
+    .sort((a, b) => `${a.from}|${a.folder}`.localeCompare(`${b.from}|${b.folder}`));
 }
 
 // Headless runs are pipelines, not a person at work: left in, a batch job

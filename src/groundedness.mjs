@@ -178,6 +178,9 @@ function collectSupportPool(profile) {
     for (const t of o.type ?? []) tags.add(t);
   }
 
+  const hr = profile?.agenticLiteracy?.uses?.headlessRuns;
+  for (const n of [hr?.runs, hr?.folders, hr?.peakParallel]) if (Number(n) >= 2) addNumber(n);
+
   for (const t of profile?.stackAdopted ?? []) for (const w of splitTech(t)) tech.add(w);
   for (const t of profile?.cognitive?.tags ?? []) tags.add(t);
 
