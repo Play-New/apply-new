@@ -65,7 +65,13 @@ export function readAllSources({ claudeRoot, sources }) {
     if (parsed.sessions.length) bundles.push(parsed);
   }
 
-  return setAsideHeadless(bundles.length > 1 ? mergeSources(...bundles) : bundles[0]);
+  // Set aside per source, before merging: file paths are relative to each
+  // source's own root, so two sources can share one.
+  const kept = bundles.map(setAsideHeadless);
+  const merged = kept.length > 1 ? mergeSources(...kept) : kept[0];
+  const headless = {};
+  for (const b of kept) for (const [k, n] of Object.entries(b.headless)) headless[k] = (headless[k] ?? 0) + n;
+  return { ...merged, headless };
 }
 
 // Headless runs are pipelines, not a person at work: left in, a batch job
