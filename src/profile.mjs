@@ -298,7 +298,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 // --- render -------------------------------------------------------------------
 
 const land = (l) =>
-  `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks passed" : ""}`;
+  `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`;
 
 export function renderMarkdown(p) {
   const L = [];

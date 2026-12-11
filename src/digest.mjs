@@ -408,19 +408,40 @@ function splitTopLevel(text) {
 // assignments. Launchers behind a wrapper (npx/sudo/time) or inside $()
 // substitutions are still NOT counted — dispatchCommands is a lower bound,
 // consistent with the toolCount note below.
-function countDispatch(cmds) {
-  let n = 0;
+function* subCommands(cmds) {
   for (const cmd of cmds) {
     for (const raw of splitTopLevel(stripHeredocs(String(cmd)))) {
-      const part = raw
+      yield raw
         .trim()
         .replace(/^[({\s]+/, "")
         .replace(/^(?:do|then|else)\s+/, "")
         .replace(ENV_ASSIGN_RE, "");
-      if (AGENT_LAUNCHER_RE.test(part)) n++;
     }
   }
+}
+
+function countDispatch(cmds) {
+  let n = 0;
+  for (const part of subCommands(cmds)) if (AGENT_LAUNCHER_RE.test(part)) n++;
   return n;
+}
+
+// Landing signals read at the executable of each sub-command, so a mention in
+// echo, grep or a commit message is text, not a commit or a check. Whether a
+// check passed is not in the logs: checksRun means one was run.
+const GIT = String.raw`^git(?:\s+-[Cc]\s+\S+)*\s+`;
+const COMMIT_RE = new RegExp(GIT + String.raw`commit\b`);
+const REVERT_RE = new RegExp(GIT + String.raw`(?:revert\b|reset\s+--hard\b|checkout\s+--(?:\s|$))`);
+const CHECK_RE = /^(?:npx\s+)?(?:eslint|tsc|playwright)\b|^(?:npm|pnpm)\s+(?:run\s+)?(?:build|test|typecheck)\b/;
+
+function landingOf(cmds) {
+  let commits = 0, reverts = 0, checksRun = false;
+  for (const part of subCommands(cmds)) {
+    if (COMMIT_RE.test(part)) commits++;
+    if (REVERT_RE.test(part)) reverts++;
+    if (CHECK_RE.test(part)) checksRun = true;
+  }
+  return { commits, reverts, checksRun };
 }
 
 export function buildDigest(parsed) {
@@ -488,8 +509,7 @@ export function buildDigest(parsed) {
       const research = Object.entries(p.toolHist).filter(([k]) => RESEARCH.has(k)).reduce((n, [, v]) => n + v, 0);
       const topAreas = Object.entries(p.areas).sort((a, b) => b[1] - a[1]).slice(0, 12);
       const cmdsText = p.cmds.join(" \n ");
-      const commits = (cmdsText.match(/git commit/g) || []).length;
-      const reverts = (cmdsText.match(/git revert|git reset --hard|git checkout -- /g) || []).length;
+      const { commits, reverts, checksRun } = landingOf(p.cmds);
       const designQueries = p.webQueries.filter((q) => DESIGN_RE.test(q)).length;
       // First cluster cwd that still exists — a deleted first worktree must not
       // disable dependency detection for the whole cluster.
@@ -527,7 +547,7 @@ export function buildDigest(parsed) {
         topAreas: Object.fromEntries(topAreas),
         tech: detectStack({ cwdRaw, root: p.root, exts: p.exts, cmdsText }),
         landing: {
-          checksRun: /eslint|tsc|typecheck|playwright|npm (run )?build|pnpm build|npm test|pnpm test/i.test(cmdsText),
+          checksRun,
           commits, reverts,
           revertChurn: commits ? (reverts / Math.max(commits, 1) > 0.3 ? "high" : reverts > 0 ? "med" : "low") : "n/d",
         },
