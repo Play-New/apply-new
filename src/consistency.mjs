@@ -181,49 +181,63 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
     excess(`profile claims ${vol.instructions} instructions but the logs contain ${totalInstructions} (framework-injected text filtering may also have changed in an update — regenerate)`);
   }
 
+  // Rows sharing a label are checked together: their summed claims against
+  // the summed logs, so two rows cannot both claim one repository's work.
+  const claims = new Map();
   for (const p of profile?.projects ?? []) {
     if (!p.repoLabel) {
       warnings.push(`${p.id}: repoLabel removed, cannot re-verify against the logs`);
       continue;
     }
-    const d = byRepo.get(p.repoLabel);
+    const c = claims.get(p.repoLabel) ?? { ids: [], sessions: 0, commits: 0, orch: null };
+    claims.set(p.repoLabel, c);
+    c.ids.push(p.id);
+    c.sessions += Number(p.sessions) || 0;
+    c.commits += Number(p.landing?.commits) || 0;
+    const co = p.metrics?.orchestration;
+    if (co) {
+      const o = c.orch ??= { dispatchCommands: 0, delegation: 0, tools: {}, toolOverlap: false };
+      o.dispatchCommands += Number(co.dispatchCommands) || 0;
+      o.delegation += Number(co.delegation) || 0;
+      for (const [tool, n] of Object.entries(co.tools ?? {})) o.tools[tool] = (o.tools[tool] || 0) + (Number(n) || 0);
+      if (co.toolOverlap === true) o.toolOverlap = true;
+    }
+  }
+
+  for (const [label, c] of claims) {
+    const who = `${c.ids.join(", ")} (${label})`;
+    const d = byRepo.get(label);
     if (!d) {
-      issues.push(`${p.id} (${p.repoLabel}): no such project in the logs`);
+      issues.push(`${who}: no such project in the logs`);
       continue;
     }
-    if ((Number(p.sessions) || 0) > (d.sessions || 0)) {
-      excess(`${p.id} (${p.repoLabel}): claims ${p.sessions} sessions, logs show ${d.sessions}`);
+    if (c.sessions > (d.sessions || 0)) {
+      excess(`${who}: claims ${c.sessions} sessions, logs show ${d.sessions}`);
     }
-    if ((Number(p.landing?.commits) || 0) > (d.landing?.commits || 0)) {
-      excess(`${p.id} (${p.repoLabel}): claims ${p.landing.commits} commits, logs show ${d.landing?.commits ?? 0}`);
+    if (c.commits > (d.landing?.commits || 0)) {
+      excess(`${who}: claims ${c.commits} commits, logs show ${d.landing?.commits ?? 0}`);
     }
-    // Orchestration counts, same one-directional gate: per-CLI session counts
-    // and dispatch counts only grow with ongoing use, so a claim above the
-    // re-derivation is pruning or inflation — the numbers groundedness lets
-    // the prose cite must also survive re-derivation. dispatchCommands has a
-    // third innocent cause the others don't: it is matcher-derived, so a tool
-    // update that tightens dispatch detection shrinks the re-derivation on
-    // unchanged logs. The message names it; the remedy is the same either
-    // way: regenerate.
-    const co = p.metrics?.orchestration;
+    // Orchestration counts, same one-directional gate. dispatchCommands is
+    // matcher-derived, so a tool update that tightens dispatch detection also
+    // shrinks the re-derivation on unchanged logs: the remedy is regenerate.
+    const co = c.orch;
     const dor = d.orchestration;
     if (co && dor) {
-      if ((Number(co.dispatchCommands) || 0) > (dor.dispatchCommands || 0)) {
-        excess(`${p.id} (${p.repoLabel}): claims ${co.dispatchCommands} agent dispatches, logs re-derive ${dor.dispatchCommands ?? 0} (dispatch detection may also have changed in an update — regenerate)`);
+      if (co.dispatchCommands > (dor.dispatchCommands || 0)) {
+        excess(`${who}: claims ${co.dispatchCommands} agent dispatches, logs re-derive ${dor.dispatchCommands ?? 0} (dispatch detection may also have changed in an update — regenerate)`);
       }
-      for (const [tool, n] of Object.entries(co.tools ?? {})) {
-        if ((Number(n) || 0) > (dor.tools?.[tool] || 0)) {
-          excess(`${p.id} (${p.repoLabel}): claims ${n} sessions via ${tool}, logs show ${dor.tools?.[tool] ?? 0}`);
+      for (const [tool, n] of Object.entries(co.tools)) {
+        if (n > (dor.tools?.[tool] || 0)) {
+          excess(`${who}: claims ${n} sessions via ${tool}, logs show ${dor.tools?.[tool] ?? 0}`);
         }
       }
-      if ((Number(co.delegation) || 0) > (dor.delegation || 0)) {
-        excess(`${p.id} (${p.repoLabel}): claims ${co.delegation} sub-agent delegations, logs show ${dor.delegation ?? 0}`);
+      if (co.delegation > (dor.delegation || 0)) {
+        excess(`${who}: claims ${co.delegation} sub-agent delegations, logs show ${dor.delegation ?? 0}`);
       }
-      // toolOverlap is one-directional too: ongoing use can only flip it
-      // false -> true, and the flip is exactly what turns "migration" prose
-      // into "concurrent fan-out" — a hand-edit worth its own gate.
+      // Ongoing use only flips toolOverlap false -> true, and that flip turns
+      // "migration" prose into "concurrent fan-out": a hand-edit worth a gate.
       if (co.toolOverlap === true && dor.toolOverlap === false) {
-        excess(`${p.id} (${p.repoLabel}): claims concurrent multi-CLI use (toolOverlap true) but the logs re-derive disjoint eras`);
+        excess(`${who}: claims concurrent multi-CLI use (toolOverlap true) but the logs re-derive disjoint eras`);
       }
     }
   }
