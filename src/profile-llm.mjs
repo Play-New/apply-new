@@ -35,7 +35,7 @@ You may also receive a DOMAIN_EVIDENCE array covering ALL products (not just the
 
 You may also receive an AGENTIC_LITERACY block with three groups of counts:
   - uses: sub-agent delegations, task-tracking events, slash commands (built-in vs custom), MCP servers (public vs custom).
-  - builds: skills / commands / agents / hooks authored, CLAUDE.md files maintained.
+  - builds: skills / commands / agents / hooks authored, CLAUDE.md and AGENTS.md files written.
   - designs: ExitPlanMode, TodoWrite, AskUserQuestion invocations.
 Write 2-3 sentences in agentic_literacy.narrative describing how mature this person is in the agentic stack. Mention concretely what they do (e.g. "has authored custom commands"; "integrates a custom MCP server"; "orchestrates extensively via sub-agents"; "tracks-while-running rather than plans-first"). **NEVER name any custom skill, custom command, custom MCP server, project, client, or company** — only describe in the abstract. Evidence-based, no labels.
 

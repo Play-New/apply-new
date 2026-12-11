@@ -8,9 +8,9 @@
 // Three axes:
 //   - USES: tool surface — sub-agent delegations, MCP calls, slash commands,
 //     skill/command invocations. Distinguishes "uses AI" from "barely uses AI".
-//   - BUILDS: files in .claude/ that the candidate has edited (skills,
-//     commands, hooks, project memory). Distinguishes "uses AI" from
-//     "builds with AI".
+//   - BUILDS: agent files the candidate has written (skills in any
+//     skills/<name>/SKILL.md layout, commands, hooks, CLAUDE.md and
+//     AGENTS.md). Distinguishes "uses AI" from "builds with AI".
 //   - DESIGNS: structural patterns in how work is decomposed (ExitPlanMode,
 //     TodoWrite, AskUserQuestion). Captures planning style.
 
@@ -101,8 +101,19 @@ function classifySlash(name) {
   return "custom";
 }
 
-const PROJECT_FILE_RE = /(?:^|\/)CLAUDE\.md$/;
-const SKILL_RE = /\/\.claude\/skills?\/[^/]+\/(SKILL|skill)\.md$/;
+const PROJECT_FILE_RE = /(?:^|\/)(?:CLAUDE|AGENTS)\.md$/;
+// skills/<name>/SKILL.md is the Agent Skills layout wherever it sits:
+// .claude, .codex, .agents, or the root of a plugin.
+const SKILL_RE = /(?:^|\/)skills?\/[^/]+\/(SKILL|skill)\.md$/;
+// Only a write is authoring; a Read or Grep of the same file is not.
+const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+// A patch may name files relative to the checkout: anchor them there, so the
+// patterns match and two checkouts' AGENTS.md stay two files.
+const absolute = (path, cwd) => {
+  if (path.startsWith("/") || /^[A-Za-z]:\//.test(path)) return path;
+  const rel = path.replace(/^(?:\.\/)+/, "");
+  return cwd ? `${cwd.replace(/\/$/, "")}/${rel}` : rel;
+};
 const COMMAND_RE = /\/\.claude\/commands?\/[^/]+\.md$/;
 const AGENT_RE = /\/\.claude\/agents?\/[^/]+\.md$/;
 const HOOK_RE = /\/\.claude\/(hooks?|settings)\.?(json|md)?$/;
@@ -136,6 +147,10 @@ export function computeAgenticLiteracy(parsed) {
   const SLASH_RE = /<command-name>(\/[\w:-]+)<\/command-name>/g;
 
   for (const s of parsed.sessions ?? []) {
+    // Where the source records results, a write counts only with a successful
+    // one: an error, or no result at all (an interrupted turn), authors nothing.
+    const results = new Map();
+    for (const m of s.messages ?? []) for (const r of m.toolResults ?? []) results.set(r.forId, !r.isError);
     for (const m of s.messages ?? []) {
       // Slash commands invoked
       if (m.role === "user" && m.textRedacted) {
@@ -174,8 +189,10 @@ export function computeAgenticLiteracy(parsed) {
         }
 
         // File paths touched (BUILDS)
-        const fp = u.path || "";
-        if (fp) {
+        const succeeded = results.size ? results.get(u.resultId ?? u.id) === true : true;
+        const wrote = WRITES.has(name) && u.op !== "delete" && succeeded;
+        const fp = u.path ? absolute(u.path, s.cwdRedacted) : "";
+        if (fp && wrote) {
           if (SKILL_RE.test(fp)) skillsAuthored.add(fp);
           else if (COMMAND_RE.test(fp)) commandsAuthored.add(fp);
           else if (AGENT_RE.test(fp)) agentsAuthored.add(fp);

@@ -119,13 +119,18 @@ function buildFunctionCallToolUse(payload) {
 // file paths survive, extracted from the "*** Add/Update/Delete File: X"
 // headers. Zero parseable headers → a single pathless toolUse (the call still
 // happened; we just can't say which file it touched).
-const PATCH_HEADER_RE = /^\*\*\* (?:Add File|Update File|Delete File): (.+)$/gm;
+const PATCH_HEADER_RE = /^\*\*\* (Add|Update|Delete) File: (.+)$/gm;
 function buildApplyPatchToolUses(payload) {
   const callId = payload.call_id;
   const input = typeof payload.input === "string" ? payload.input : "";
-  const paths = [...input.matchAll(PATCH_HEADER_RE)].map((m) => m[1]);
-  if (paths.length === 0) return [{ id: callId, name: "Edit", path: "", cmd: "", q: "" }];
-  return paths.map((p, i) => ({ id: `${callId}-${i}`, name: "Edit", path: toPosix(redactText(p)), cmd: "", q: "" }));
+  const files = [...input.matchAll(PATCH_HEADER_RE)].map((m) => ({ op: m[1], path: m[2] }));
+  if (files.length === 0) return [{ id: callId, name: "Edit", path: "", cmd: "", q: "" }];
+  // resultId: the patch's one result record answers every file in it. op
+  // "delete" keeps a removed file from counting as one the candidate wrote.
+  return files.map((f, i) => ({
+    id: `${callId}-${i}`, resultId: callId, name: "Edit", path: toPosix(redactText(f.path)), cmd: "", q: "",
+    ...(f.op === "Delete" ? { op: "delete" } : {}),
+  }));
 }
 
 // function_call_output → toolResult. Codex's exec harness prefixes real
@@ -139,6 +144,17 @@ function buildFunctionCallResult(payload) {
   const m = /^Exit code: (\d+)/.exec(output);
   const isError = !!m && m[1] !== "0";
   return { forId: payload.call_id, isError, bytes: output.length };
+}
+
+// The text of an apply_patch result: a JSON string {"output": "..."} or plain.
+function patchOutputText(output) {
+  if (typeof output !== "string") return "";
+  try {
+    const inner = JSON.parse(output);
+    return typeof inner?.output === "string" ? inner.output.trim() : output.trim();
+  } catch {
+    return output.trim();
+  }
 }
 
 // custom_tool_call_output → toolResult (apply_patch's own result record).
@@ -415,7 +431,13 @@ export function readCodex(root) {
           }
           case "custom_tool_call_output": {
             if (!turn) break;
-            turn.toolResults.push(buildCustomToolResult(payload));
+            const result = buildCustomToolResult(payload);
+            // apply_patch reports success in words ("Success. Updated the
+            // following files"); with no status field, anything else failed.
+            if (!("status" in payload) && turn.toolUses.some((u) => u.resultId === payload.call_id)) {
+              result.isError = !/^Success\b/.test(patchOutputText(payload.output));
+            }
+            turn.toolResults.push(result);
             break;
           }
           default:
