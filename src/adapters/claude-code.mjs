@@ -176,7 +176,7 @@ export function readClaudeCode(root) {
       if (r.type === "user" && /Your task is to create a detailed summary of the conversation/i.test(text)) {
         lastUserWasCompactionRequest = true;
       } else if (r.type === "assistant" && lastUserWasCompactionRequest) {
-        if (textRedacted.length > 200) compactionSummaries.push(textRedacted.slice(0, 3000));
+        if (textRedacted.length > 200) compactionSummaries.push({ sid, text: textRedacted.slice(0, 3000) });
         lastUserWasCompactionRequest = false;
       } else if (r.type === "user") {
         lastUserWasCompactionRequest = false;
@@ -218,7 +218,10 @@ export function readClaudeCode(root) {
     root,
     files,
     sessions: sessionList,
-    compactionSummaries,
+    // A headless run's summary describes the pipeline, not the candidate.
+    compactionSummaries: compactionSummaries
+      .filter((c) => !sessions.get(c.sid)?.headless)
+      .map((c) => c.text),
     redaction: { hits: redactionHits, charsRemoved: redactedChars },
   };
 }

@@ -138,7 +138,7 @@ function cognitiveTags(projects, fingerprint) {
   if (avgRM > 2) tags.push("research-first");
   if ((fingerprint?.style?.medianPromptWords || 0) >= 25) tags.push("decomposer");
   if (totalDeleg >= 15) tags.push("orchestrator");
-  if (checks >= projects.length / 2) tags.push("verification-heavy");
+  if (projects.length && checks >= projects.length / 2) tags.push("verification-heavy");
   if (totalCommits > 20 && totalReverts / Math.max(totalCommits, 1) < 0.1) tags.push("risk-calibrated");
   return tags;
 }

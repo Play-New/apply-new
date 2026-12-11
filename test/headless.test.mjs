@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readClaudeCode } from "../src/adapters/claude-code.mjs";
 import { readAllSources } from "../src/sources.mjs";
-import { summarizeSources, renderMarkdown } from "../src/profile.mjs";
+import { summarizeSources, renderMarkdown, assembleProfile } from "../src/profile.mjs";
 import { assessAgainstLogs } from "../src/consistency.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
 import { baseProfile } from "./factories.mjs";
@@ -95,4 +95,26 @@ test("groundedness: prose may cite the headless count", () => {
   p.summary = "Runs 2795 headless labelling jobs beside 236 sessions across 30 products, with 3800 instructions.";
   const g = assessGroundedness(p);
   assert.equal(g.supported, g.total, JSON.stringify(g));
+});
+
+test("claude-code adapter: a headless session's compaction summary does not reach the narrative", () => {
+  const root = mkdtempSync(join(tmpdir(), "cc-headless-sum-"));
+  const dir = join(root, "-Users-dee-proj");
+  mkdirSync(dir, { recursive: true });
+  const summary = "S".repeat(300);
+  const lines = (sid, entrypoint) => [
+    { sessionId: sid, entrypoint, cwd: "/Users/dee/proj", type: "user", uuid: `${sid}-u`, parentUuid: null, timestamp: "2026-05-01T10:00:00.000Z", message: { role: "user", content: "Your task is to create a detailed summary of the conversation so far." } },
+    { sessionId: sid, entrypoint, cwd: "/Users/dee/proj", type: "assistant", uuid: `${sid}-a`, parentUuid: `${sid}-u`, timestamp: "2026-05-01T10:00:05.000Z", message: { role: "assistant", content: [{ type: "text", text: `${sid}:${summary}` }] } },
+  ];
+  for (const [sid, ep] of [["human", "cli"], ["batch", "sdk-cli"]]) {
+    writeFileSync(join(dir, `${sid}.jsonl`), lines(sid, ep).map((l) => JSON.stringify(l)).join("\n") + "\n");
+  }
+  const got = readClaudeCode(root).compactionSummaries;
+  assert.equal(got.length, 1);
+  assert.ok(got[0].startsWith("human:"));
+});
+
+test("assembleProfile: a history with no human projects earns no verification-heavy tag", () => {
+  const p = assembleProfile({ contact: { name: "X" }, projects: [], narrative: null, fingerprint: {}, forensics: {} });
+  assert.equal(p.cognitive.tags.includes("verification-heavy"), false);
 });
