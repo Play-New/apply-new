@@ -96,6 +96,23 @@ function rawCommand(name, args) {
   return "";
 }
 
+// Recent Codex runs commands from JavaScript inside the custom `exec` tool,
+// so the command never appears in a function call; each one is recorded as an
+// item_completed CommandExecution event instead. The agent's own commands
+// become Bash calls with their outcome; one the user typed (`user_shell`) is
+// not the agent's. Output is never kept. A session that already logs shell
+// function calls skips these, so no command counts twice.
+function commandExecution(item) {
+  if (!item || item.type !== "CommandExecution" || item.source === "user_shell") return null;
+  const argv = Array.isArray(item.command) ? item.command.map(String) : [String(item.command ?? "")];
+  const raw = argv.length >= 3 && /^-l?c$/.test(argv[1]) ? argv[2] : argv.join(" ");
+  const id = typeof item.id === "string" ? item.id : null;
+  return {
+    toolUse: { id, name: "Bash", path: "", cmd: redactText(raw.slice(0, 240)), q: "" },
+    result: { forId: id, isError: item.status !== "completed" || (item.exit_code ?? 0) !== 0, bytes: 0 },
+  };
+}
+
 // function_call → toolUse. Safe-parses `arguments` (a JSON-encoded string);
 // malformed arguments degrade to {} rather than dropping the call entirely,
 // since the call itself (name, id) is still structurally meaningful.
@@ -291,6 +308,7 @@ export function readCodex(root) {
     let currentModel = null;
     let modelProvider = null;
     let turn = null; // open assistant-turn accumulator, or null between turns
+    let shellCalls = false; // the session logs shell commands as function calls
     let turnN = 0;
     let prevUuid = null;
 
@@ -410,7 +428,9 @@ export function readCodex(root) {
           }
           case "function_call": {
             if (!turn) break;
-            turn.toolUses.push(buildFunctionCallToolUse(payload));
+            const use = buildFunctionCallToolUse(payload);
+            if (use.name === "Bash") shellCalls = true;
+            turn.toolUses.push(use);
             markTurnTs(ts);
             break;
           }
@@ -468,6 +488,14 @@ export function readCodex(root) {
               turn.toolUses.push(toolUse);
               markTurnTs(ts);
             }
+            break;
+          }
+          case "item_completed": {
+            const use = commandExecution(payload.item);
+            if (!use || shellCalls || !turn) break;
+            turn.toolUses.push(use.toolUse);
+            turn.toolResults.push(use.result);
+            markTurnTs(ts);
             break;
           }
           default:
