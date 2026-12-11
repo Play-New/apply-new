@@ -40,6 +40,9 @@ const records = [
       { type: "tool_use", id: "t5", name: "Write",
         input: { file_path: "C:\\Users\\alice\\.claude\\agents\\my-agent.md" } },
     ] } },
+  { type: "user", sessionId: "s1", cwd: CWD, timestamp: "2026-05-01T10:01:30.000Z",
+    uuid: "u3", parentUuid: "u2", version: "1.0.0",
+    message: { role: "user", content: ["t1", "t2", "t3", "t4", "t5"].map((id) => ({ type: "tool_result", tool_use_id: id, content: "ok" })) } },
 ];
 
 function parseFixture() {
