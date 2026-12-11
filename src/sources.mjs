@@ -13,6 +13,7 @@
 //   - kimi:        ~/.kimi-code/sessions, opt-out
 //   - antigravity: ~/.gemini/antigravity-cli, opt-out (working folders
 //                  need node:sqlite; without it they stay unknown)
+//   - gemini:      ~/.gemini/tmp/*/chats, opt-out
 //
 // Both opencode backends (sqlite and JSON) live in src/adapters/opencode.mjs;
 // this file just decides *whether* to read each source at all and *which*
@@ -26,6 +27,7 @@ import { readPi, defaultPiRoot } from "./adapters/pi.mjs";
 import { readCursor, defaultCursorRoot } from "./adapters/cursor.mjs";
 import { readKimi, defaultKimiRoot } from "./adapters/kimi.mjs";
 import { readAntigravity, defaultAntigravityRoot } from "./adapters/antigravity.mjs";
+import { readGemini, defaultGeminiRoot } from "./adapters/gemini.mjs";
 
 export function readAllSources({ claudeRoot, sources }) {
   const bundles = [readClaudeCode(claudeRoot)];
@@ -71,6 +73,12 @@ export function readAllSources({ claudeRoot, sources }) {
   const ag = sources?.antigravity ?? {};
   if (!ag.disabled) {
     const parsed = readAntigravity(ag.root ?? defaultAntigravityRoot());
+    if (parsed.sessions.length) bundles.push(parsed);
+  }
+
+  const ge = sources?.gemini ?? {};
+  if (!ge.disabled) {
+    const parsed = readGemini(ge.root ?? defaultGeminiRoot());
     if (parsed.sessions.length) bundles.push(parsed);
   }
 
