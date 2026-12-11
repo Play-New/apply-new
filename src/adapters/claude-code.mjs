@@ -25,8 +25,11 @@ export { toPosix };
 
 // Exported so other adapters (e.g. codex, pi) can reuse the same recursive
 // .jsonl walk instead of re-implementing it.
+// Sorted by name: readdir order differs between filesystems, and the same logs
+// must give the same profile.
 export function* walk(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(full);
     else if (entry.isFile() && entry.name.endsWith(".jsonl")) yield full;

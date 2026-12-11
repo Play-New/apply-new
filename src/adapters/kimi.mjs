@@ -139,7 +139,8 @@ function listDirNames(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isDirectory())
-    .map((e) => e.name);
+    .map((e) => e.name)
+    .sort();
 }
 
 // "session_<uuid>" -> "<uuid>". Falls back to the raw dir name if it

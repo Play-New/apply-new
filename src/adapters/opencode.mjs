@@ -324,7 +324,7 @@ export function readOpencodeDb(dbPath = defaultOpencodeDb()) {
 
 // ── Backend: JSON files (fallback) ──────────────────────────────────────────
 const listJson = (dir) =>
-  existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".json")).map((e) => join(dir, e.name)) : [];
+  existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".json")).map((e) => join(dir, e.name)).sort() : [];
 
 // Record ids name folders in this layout. An id read from disk is a folder
 // name only when it is one plain segment: "../" would leave the storage tree.
@@ -343,7 +343,7 @@ export function readOpencodeJson(root = defaultOpencodeRoot()) {
 
   const sessionFiles = [];
   if (existsSync(sessionDir)) {
-    for (const e of readdirSync(sessionDir, { withFileTypes: true })) {
+    for (const e of readdirSync(sessionDir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       if (e.isDirectory()) sessionFiles.push(...listJson(join(sessionDir, e.name)));
       else if (e.isFile() && e.name.endsWith(".json")) sessionFiles.push(join(sessionDir, e.name));
     }

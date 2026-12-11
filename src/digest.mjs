@@ -245,10 +245,12 @@ export function labelVocabulary() {
   return [...new Set([...Object.values(EXT_LABELS), ...CMD_LABELS.map(([, l]) => l), ...DEP_LABELS.map(([, l]) => l)])];
 }
 
-// First cwd in a cluster that still exists on disk (else the first seen).
+// The first cwd of a cluster, in name order, that still exists on disk (else
+// the first in name order): never the first seen, which depends on file order.
 function resolveCwd(cwds, fallback) {
-  for (const c of cwds) if (c && existsSync(c)) return c;
-  return cwds[0] || fallback || "";
+  const sorted = [...cwds].sort();
+  for (const c of sorted) if (c && existsSync(c)) return c;
+  return sorted[0] || fallback || "";
 }
 
 // Extension of a (POSIX-normalised) file path, lowercased; null when none.
@@ -476,8 +478,11 @@ export function buildDigest(parsed) {
     }
   }
 
-  const projects = [...byRepo.values()]
-    .sort((a, b) => b.sessions - a.sessions)
+  // Ties broken by the product id, never by which session came first: the
+  // representative pick takes the first of equal scores.
+  const projects = [...byRepo.entries()]
+    .sort(([ka, a], [kb, b]) => b.sessions - a.sessions || (ka < kb ? -1 : ka > kb ? 1 : 0))
+    .map(([, p]) => p)
     .map((p) => {
       const mutations = Object.entries(p.toolHist).filter(([k]) => MUTATION.has(k)).reduce((n, [, v]) => n + v, 0);
       const research = Object.entries(p.toolHist).filter(([k]) => RESEARCH.has(k)).reduce((n, [, v]) => n + v, 0);
