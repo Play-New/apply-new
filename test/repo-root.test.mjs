@@ -29,7 +29,8 @@ mkdirSync(nested, { recursive: true });
 writeFileSync(join(nested, ".git"), "gitdir: ../../../.git/worktrees/spike\n");
 mkdirSync(loose, { recursive: true });
 
-const key = (cwd) => productKey(cwd, cwd.replace(home, "/Users/⟨user⟩"));
+// The adapters hand the digest a POSIX redacted path (toPosix), on Windows too.
+const key = (cwd) => productKey(cwd, cwd.replace(home, "/Users/⟨user⟩").replace(/\\/g, "/"));
 
 test("two repositories under one container folder are two products", () => {
   assert.equal(key(acme), "acme");
