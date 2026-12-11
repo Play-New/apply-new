@@ -11,11 +11,12 @@
 const WEB_TOOLS = new Set(["WebSearch", "WebFetch"]);
 export const webQuery = (u) => (WEB_TOOLS.has(u.name) && u.q) || "";
 
+// A name is an MCP call only when its shape says so: already canonical
+// (mcp__…), or server__tool. A single underscore proves nothing: native tools
+// such as Codex's send_message and spawn_agent carry one.
 export function fallbackToolName(name) {
-  if (!name) return name;
-  // Anything with a "server_tool" shape is an MCP tool; rewrite to the
-  // canonical mcp__server__tool so agentic-literacy's MCP detection lights up.
-  const us = name.indexOf("_");
-  if (us > 0) return `mcp__${name.slice(0, us)}__${name.slice(us + 1)}`;
+  if (!name || name.startsWith("mcp__")) return name;
+  const sep = name.indexOf("__");
+  if (sep > 0) return `mcp__${name.slice(0, sep)}__${name.slice(sep + 2)}`;
   return name;
 }
