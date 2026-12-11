@@ -117,7 +117,7 @@ const absolute = (path, cwd) => {
 
 // Sources that log a result for every tool call: there a write with no
 // result (a turn cut off mid-call) did not happen.
-const ALWAYS_RESULTS = new Set(["claude-code", "codex", "opencode", "kimi"]);
+const ALWAYS_RESULTS = new Set(["claude-code", "codex", "opencode", "kimi", "gemini"]);
 const COMMAND_RE = /\/\.claude\/commands?\/[^/]+\.md$/;
 const AGENT_RE = /\/\.claude\/agents?\/[^/]+\.md$/;
 const HOOK_RE = /\/\.claude\/(hooks?|settings)\.?(json|md)?$/;

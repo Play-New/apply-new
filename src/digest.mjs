@@ -304,7 +304,8 @@ const DESIGN_RE = /design|ui\b|typograph|layout|figma|css|color|grid|font|spacin
 // `aider -m`/`--msg`/`--message[-file]` (not bare `aider` or `aider --yes`),
 // `cursor-agent -p`/`--print` (not `cursor-agent login`), `pi -p`/`--print`
 // (not bare `pi`, the REPL), `kimi -p`/`--prompt` (not bare `kimi`, its own
-// REPL), `agy -p`/`--print`/`--prompt` (not bare `agy`), and
+// REPL), `agy -p`/`--print`/`--prompt` (not bare `agy`), `gemini -p`/
+// `--prompt` (not bare `gemini`), and
 // `opencode|crush|goose run`. LAUNCHER_FLAGS
 // lets ordinary flags (with optional values, quoted or bare) sit between the
 // executable and the headless marker, so `claude --model opus -p "x"` still
@@ -331,6 +332,7 @@ const AGENT_LAUNCHER_RE = new RegExp(
       `pi\\s+${LAUNCHER_FLAGS}(?:-p|--print)`,
       `kimi\\s+${LAUNCHER_FLAGS}(?:-p|--prompt)`,
       `agy\\s+${LAUNCHER_FLAGS}(?:-p|--print|--prompt)`,
+      `gemini\\s+${LAUNCHER_FLAGS}(?:-p|--prompt)`,
     ].join("|") +
     ")(?=\\s|$)",
 );

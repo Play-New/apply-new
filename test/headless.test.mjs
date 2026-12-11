@@ -25,7 +25,7 @@ const ONLY_CLAUDE = {
   codex: { disabled: true },
   pi: { disabled: true },
   cursor: { disabled: true },
-  antigravity: { disabled: true }, kimi: { disabled: true },
+  gemini: { disabled: true }, antigravity: { disabled: true }, kimi: { disabled: true },
 };
 
 function session(dir, sid, entrypoint) {
