@@ -44,7 +44,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
        { "label": "abstract field of work (no proper names), derived from the domainEvidence array covering ALL products", "products": 1, "sessions": 1, "note": "1 short clause of evidence (optional)" }
      ],
      "cognitive": { "narrative": "4-6 sentences: decomposition, verification, error handling, orchestration, risk, calibrated trust in AI." },
-     "agentic_literacy": { "narrative": "2-3 sentences on agentic-stack maturity. NO custom skill / MCP / project / client names. Describe in the abstract: 'has authored custom commands', 'integrates a custom MCP server', 'orchestrates extensively through sub-agents', etc." },
+     "agentic_literacy": { "narrative": "2-3 sentences on what the person does with their agent setup, with counts; no judgment of level. NO custom skill / MCP / project / client names. Describe in the abstract: 'has authored custom commands', 'integrates a custom MCP server', 'orchestrates extensively through sub-agents', etc." },
      "ai_relationship": { "narrative": "2-3 sentences on WHEN they pick directing vs co-thinking mode (from the AI_RELATIONSHIP block)." },
      "intensity": { "narrative": "1-2 sentences on how deeply Claude is embedded in their daily workflow (from the PRACTICE_INTENSITY block)." },
      "distribution": { "narrative": "1-2 sentences on how they spread work across products (from the WORK_DISTRIBUTION block): many products touched briefly (portfolio steering) vs few products returned to repeatedly (sustained building), and what it implies about how they engage. Neither pole is better. The summary should reflect this breadth-vs-depth shape in one clause too." },
