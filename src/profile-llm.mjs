@@ -174,7 +174,9 @@ async function callAnthropic(input, key) {
 // Light validation of the narrative shape. We don't want a malformed model
 // reply to silently sail into the profile — that's the worst kind of bug.
 // Throws with a precise pointer to the bad field. Tolerates extra keys.
-export function validateNarrative(n, ctx) {
+// expectedIds: the project ids of the input the narrative answers; each must
+// appear exactly once, since the profile pairs prose with projects by id.
+export function validateNarrative(n, ctx, expectedIds) {
   const where = (p) => `narrative${ctx ? ` (${ctx})` : ""}: ${p}`;
   const str = (v) => typeof v === "string" && v.trim().length > 0;
   if (!n || typeof n !== "object") throw new Error(where("not an object"));
@@ -206,7 +208,29 @@ export function validateNarrative(n, ctx) {
     if (!str(p.domain)) throw new Error(where(`projects[${i}].domain missing`));
     if (!str(p.did)) throw new Error(where(`projects[${i}].did missing`));
   }
+  if (expectedIds) {
+    const seen = new Set();
+    for (const { id } of n.projects) {
+      if (!expectedIds.includes(id)) throw new Error(where(`project ${id} unknown`));
+      if (seen.has(id)) throw new Error(where(`project ${id} repeated`));
+      seen.add(id);
+    }
+    for (const id of expectedIds) if (!seen.has(id)) throw new Error(where(`project ${id} missing`));
+  }
   return n;
+}
+
+// finalize rebuilds the selection from the logs; the narrative was written
+// for the one saved at prepare. Any difference means p1 may name another
+// project now. Returns a message, or null when they match.
+export function selectionDrift(saved, fresh) {
+  if (!saved?.projects) return "no narrative-input.json from prepare: run apply-new prepare first";
+  const a = saved.projects, b = fresh.projects ?? [];
+  if (a.length !== b.length) return `prepare selected ${a.length} projects, the logs now give ${b.length}: run apply-new prepare again`;
+  for (const [i, p] of a.entries()) {
+    if (p.id !== b[i].id || p.repoLabel !== b[i].repoLabel) return `${p.id} was ${p.repoLabel ?? "unlabelled"} at prepare and is ${b[i].repoLabel ?? "unlabelled"} now: run apply-new prepare again`;
+  }
+  return null;
 }
 
 // Builds the narrative input only. Never touches the network, so `prepare`
@@ -230,7 +254,8 @@ function redactDeep(v) {
 // or discard a hand-curated narrative just because a key is in the env.
 export async function generateNarrative(selected, enrichments, { overrideFile, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects } = {}) {
   const input = narrativeInputFor(selected, enrichments, { trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects });
-  if (overrideFile) return { narrative: validateNarrative(JSON.parse(readFileSync(overrideFile, "utf8")), overrideFile), input };
+  const ids = input.projects.map((p) => p.id);
+  if (overrideFile) return { narrative: validateNarrative(JSON.parse(readFileSync(overrideFile, "utf8")), overrideFile, ids), input };
   const key = process.env.ANTHROPIC_API_KEY;
   if (key) {
     console.error(
@@ -241,7 +266,7 @@ export async function generateNarrative(selected, enrichments, { overrideFile, t
         "            To stay fully local until submit, unset the key and use the /apply-new slash command\n" +
         "            (subscription path) or `prepare` + a hand-written narrative file. See PRIVACY.md."
     );
-    return { narrative: validateNarrative(await callAnthropic(input, key), "API"), input };
+    return { narrative: validateNarrative(await callAnthropic(input, key), "API", ids), input };
   }
   return { narrative: null, input };
 }
