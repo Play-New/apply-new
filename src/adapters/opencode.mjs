@@ -324,6 +324,10 @@ export function readOpencodeDb(dbPath = defaultOpencodeDb()) {
 const listJson = (dir) =>
   existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".json")).map((e) => join(dir, e.name)) : [];
 
+// Record ids name folders in this layout. An id read from disk is a folder
+// name only when it is one plain segment: "../" would leave the storage tree.
+const PLAIN_ID = /^[A-Za-z0-9_-]+$/;
+
 export function readOpencodeJson(root = defaultOpencodeRoot()) {
   if (!root || !existsSync(root)) return EMPTY(root);
   const sessionDir = join(root, "session");
@@ -346,7 +350,7 @@ export function readOpencodeJson(root = defaultOpencodeRoot()) {
   for (const sf of sessionFiles) {
     let info;
     try { info = JSON.parse(readFileSync(sf, "utf8")); } catch { continue; }
-    if (!info || !info.id) continue;
+    if (!info || typeof info.id !== "string" || !PLAIN_ID.test(info.id)) continue;
 
     const session = baseSession({ id: info.id, parentID: info.parentID || null, directory: info.directory || "", version: info.version || null });
     const chunks = [readFileSync(sf)];
@@ -370,6 +374,7 @@ export function readOpencodeJson(root = defaultOpencodeRoot()) {
       let m;
       try { chunks.push(readFileSync(mf)); m = JSON.parse(readFileSync(mf, "utf8")); records++; }
       catch { malformed++; continue; }
+      if (!m || typeof m.id !== "string" || !PLAIN_ID.test(m.id)) { malformed++; continue; }
       const parts = [];
       for (const pf of listJson(join(partDir, m.id)).sort()) {
         try { chunks.push(readFileSync(pf)); parts.push(JSON.parse(readFileSync(pf, "utf8"))); records++; }
