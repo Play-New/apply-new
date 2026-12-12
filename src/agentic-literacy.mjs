@@ -84,14 +84,50 @@ const PUBLIC_MCP_NORMALIZED = new Set([...PUBLIC_MCP_SERVERS].map(normalizeServe
 const isPublicServer = (server) =>
   PUBLIC_MCP_SERVERS.has(server) || PUBLIC_MCP_NORMALIZED.has(normalizeServer(server));
 
-// ── Helpers ───────────────────────────────────────────────────────────────
+const READ = new Set(["get", "list", "search", "query", "fetch"]);
+const WRITE = new Set(["create", "save", "update", "delete", "comment", "send", "merge"]);
 
-function mcpServer(toolName) {
-  // mcp__<server>__<tool> — pick segment 2.
-  if (!toolName?.startsWith("mcp__")) return null;
-  const parts = toolName.split("__");
-  return parts[1] || null;
+function countAction(row, tool) {
+  const verb = tool.replace(/([a-z])([A-Z])/g, "$1_$2").split(/[^a-zA-Z]/, 1)[0].toLowerCase();
+  row.calls++;
+  if (READ.has(verb)) row.reads++;
+  if (WRITE.has(verb)) row.writes++;
 }
+
+const GITHUB_COUNTS = ["opened", "merged", "reviewed", "commits", "agentCoauthored"];
+const MCP_COUNTS = ["calls", "reads", "writes"];
+const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
+
+// Only complete rows with fixed public keys may leave the machine.
+export function connectedCounts(tools) {
+  const pick = (row, keys) => {
+    if (!keys.every((k) => isCount(row?.[k]))) return null;
+    return Object.fromEntries(keys.map((k) => [k, row[k]]));
+  };
+  const mcp = {};
+  for (const server of PUBLIC_MCP_NORMALIZED) {
+    const row = pick(tools?.mcp?.[server], MCP_COUNTS);
+    if (row) mcp[server] = row;
+  }
+  const github = pick(tools?.github, GITHUB_COUNTS);
+  return { mcp, ...pick(tools, ["customCalls"]), ...(github ? { github } : {}) };
+}
+
+// A missing sibling in an edited file must not hide an inflated count.
+export function* connectedEntries(tools) {
+  if (!tools) return;
+  if (isCount(tools.customCalls)) yield ["customCalls", tools.customCalls];
+  for (const k of GITHUB_COUNTS) {
+    if (isCount(tools.github?.[k])) yield [`github.${k}`, tools.github[k]];
+  }
+  for (const server of PUBLIC_MCP_NORMALIZED) {
+    const row = tools.mcp?.[server];
+    if (!row) continue;
+    for (const k of MCP_COUNTS) if (isCount(row[k])) yield [`mcp.${server}.${k}`, row[k]];
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
 
 // Plugin slash commands look like /plugin:command (e.g. /playbook:build).
 // They aren't strictly built-in but they aren't proprietary either; the
@@ -140,6 +176,10 @@ function headlessOrchestration(runs = []) {
 // ── Main ──────────────────────────────────────────────────────────────────
 
 export function computeAgenticLiteracy(parsed) {
+  return computeAgentUsage(parsed).agenticLiteracy;
+}
+
+export function computeAgentUsage(parsed, github) {
   // USES
   let subagentCalls = 0;
   let taskTrackingEvents = 0;
@@ -154,6 +194,7 @@ export function computeAgenticLiteracy(parsed) {
   const customSlashSet = new Set();
   let customSlashInvocations = 0;
   const publicMcpServers = new Set();
+  const mcp = {};
   const customMcpServers = new Set();
   const customMcpTools = new Set();
   let customMcpCalls = 0;
@@ -203,12 +244,14 @@ export function computeAgenticLiteracy(parsed) {
         else if (prim === "background") backgroundTasks++;
         else if (prim === "workflow") workflows++;
 
-        // MCP classification
-        const server = mcpServer(name);
-        if (server) {
+        if (name.startsWith("mcp__")) {
+          const [, server, tool] = name.split("__", 3);
+          if (!server) continue;
           if (isPublicServer(server)) {
             publicMcpServers.add(server);
             publicMcpCalls++;
+            const row = mcp[normalizeServer(server)] ??= { calls: 0, reads: 0, writes: 0 };
+            countAction(row, tool ?? "");
           } else {
             customMcpServers.add(server);
             customMcpTools.add(name);
@@ -231,7 +274,7 @@ export function computeAgenticLiteracy(parsed) {
     }
   }
 
-  return {
+  const agenticLiteracy = {
     uses: {
       subagentDelegations: subagentCalls,
       taskTrackingEvents,
@@ -258,4 +301,5 @@ export function computeAgenticLiteracy(parsed) {
       clarifies: askUserQuestion,
     },
   };
+  return { agenticLiteracy, connectedTools: connectedCounts({ mcp, customCalls: customMcpCalls, github }) };
 }

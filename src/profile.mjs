@@ -195,9 +195,13 @@ export function summarizeSources(parsed) {
 
 // --- assemble ----------------------------------------------------------------
 
-export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines }) {
+export function profileWindow(projects) {
   const froms = projects.map((p) => p.from).filter(Boolean).sort();
   const tos = projects.map((p) => p.to).filter(Boolean).sort();
+  return { from: froms[0] || null, to: tos.at(-1) || null };
+}
+
+export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines }) {
   const selected = projects.filter((p) => p.selected);
   const others = projects.filter((p) => !p.selected);
   const subagentSessions = (sources ?? []).reduce((n, s) => n + (s.subagentSessions ?? 0), 0);
@@ -208,7 +212,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
     generatedAt: new Date().toISOString(),
     // The candidate's only declared identity. No surname in v1.
     contact: contact && typeof contact === "object" ? contact : { name: contact || null },
-    window: { from: froms[0] || null, to: tos.at(-1) || null },
+    window: profileWindow(projects),
     volume: {
       products: projects.length,
       sessions: projects.reduce((n, p) => n + p.sessions, 0),
@@ -258,6 +262,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
           narrative: narrative?.ai_relationship?.narrative || null,
         }
       : null,
+    ...(connectedTools ? { connectedTools } : {}),
     agenticLiteracy: agenticLiteracy
       ? {
           ...agenticLiteracy,
@@ -312,11 +317,12 @@ const land = (l) =>
   `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`;
 
 // The part of the report Play New reads first: how the person uses coding
-// agents, in four areas, before anything about their projects.
+// agents, before anything about their projects.
 function agentUsage(p, L) {
   const a = p.agenticLiteracy;
   const r = p.aiRelationship;
-  if (!a && !r) return;
+  const tools = p.connectedTools;
+  if (!a && !r && !tools) return;
   const sum = (k) => (p.projects ?? []).reduce((n, x) => n + (Number(x.metrics?.orchestration?.[k]) || 0), 0);
   L.push(`\n## How they use coding agents`);
   if (a) {
@@ -333,6 +339,18 @@ function agentUsage(p, L) {
     if (u.headlessRuns) L.push(`- Headless agent runs: ${u.headlessRuns.runs} from ${u.headlessRuns.folders} folders · up to ${u.headlessRuns.peakParallel} at once`);
     L.push(`- Agents launched from the shell (representative projects): ${sum("dispatchCommands")}`);
     if (a.narrative) L.push(`\n${a.narrative}`);
+  }
+  if (tools) {
+    L.push(`\n### Connected tools`);
+    const g = tools.github;
+    if (g) {
+      L.push(`- GitHub PRs created in the window · ${g.opened} opened by the candidate, ${g.merged} of those merged in the window · ${g.reviewed} reviewed by the candidate (review date unknown)`);
+      L.push(`- GitHub commits authored · ${g.commits} total · ${g.agentCoauthored} matching an agent co-author phrase`);
+    }
+    for (const [server, row] of Object.entries(tools.mcp)) {
+      L.push(`- MCP ${server} · ${row.calls} calls · ${row.reads} reads · ${row.writes} writes`);
+    }
+    L.push(`- Custom MCP servers · ${tools.customCalls} calls`);
   }
   if (r) {
     L.push(`\n### Prompting`);

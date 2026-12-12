@@ -20,6 +20,8 @@
 // stance as the authenticity score. The durable backstop is the intake
 // re-computing groundedness and structure on the received JSON.
 
+import { connectedEntries } from "./agentic-literacy.mjs";
+
 export function assessStructure(profile) {
   const issues = [];
   const projects = profile?.projects ?? [];
@@ -170,6 +172,16 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   const excess = (msg) => { issues.push(msg); excessClaims++; };
 
   const vol = profile?.volume ?? {};
+  if (opts.connectedTools && profile?.connectedTools) {
+    const fresh = new Map(connectedEntries(opts.connectedTools));
+    for (const [field, n] of connectedEntries(profile.connectedTools)) {
+      // An unavailable GitHub read drops the entire block from the rebuilt payload.
+      if (field.startsWith("github.") && !opts.connectedTools.github) continue;
+      const actual = fresh.get(field) ?? 0;
+      if (n > actual) excess(`connectedTools.${field} claims ${n}, current count is ${actual}`);
+    }
+  }
+
   const totalSessions = (digestProjects ?? []).reduce((n, p) => n + (p.sessions || 0), 0);
   const totalInstructions = (digestProjects ?? []).reduce((n, p) => n + (p.userMessages || 0), 0);
   if (vol.products != null && vol.products > (digestProjects?.length ?? 0)) {

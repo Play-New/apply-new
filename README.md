@@ -48,6 +48,18 @@ Each `--<source>-root <dir>` flag overrides the default location. What never get
 
 If you run agents on more than one computer, for example a laptop and a remote development box, name each other machine with `--machine user@host` (repeatable); `node bin/apply-new.mjs machines` lists the ones this computer can reach through Tailscale or `~/.ssh/config`. Over SSH, apply-new copies itself to a temporary folder on that machine, reads that machine's logs there with the same sources and the same redaction, and sends back the redacted session records, hashes of sub-agent session IDs, and the repository identity and declared stack for each working folder. Raw logs never leave the machine that holds them, and the folder is removed when the read ends. A session synced to two machines counts once; the same repository on two machines (same `origin`) is one project. The other machine needs Node 20 or newer and a POSIX shell. The list is saved in `out/machines.json`, so `finalize` and `submit` read the same machines; the profile says how many machines were read.
 
+### Connected tools
+
+The report counts MCP calls from the merged logs. For each recognized public integration, such as Linear or Slack, it shows total calls, reads and writes. The first verb in the action name determines the split. Reads use `get`, `list`, `search`, `query` or `fetch`. Writes use `create`, `save`, `update`, `delete`, `comment`, `send` or `merge`. Other verbs count only toward the total. These are calls, so a failed write still counts. Custom integrations share one call count. This step uses no credentials or tool APIs.
+
+**Optional GitHub searches.** Run `node bin/apply-new.mjs prepare --github` or `generate --github` to use your current GitHub CLI login. On the machine running the command, `gh api` searches across all organizations visible to that login, including private work. It uses whole UTC months from the first through the last month of your profile.
+
+- Pull requests you opened, and how many of those merged in the same window.
+- Pull requests created in the window that you reviewed. The review itself may be later.
+- Commits you authored, and how many match a “Co-authored-by” phrase for Claude, Codex, Cursor, Gemini, Copilot or opencode. Search cannot confirm that the phrase is in the trailer section.
+
+Only counts from GitHub enter the report, narrative input and submission. Search coverage depends on GitHub’s index and your access. A failed or incomplete search skips the whole GitHub block and prints a warning. Without opt-in, Apply New never contacts GitHub. `prepare` and `generate` save the choice in `out/github.json`. Run either without the flag to clear it. `finalize` and `submit` (including `--dry-run`) repeat enabled searches. Submit checks the original profile months again and flags claims above the fresh totals.
+
 ## What we look at
 
 Six lenses, all built from your logs.
@@ -66,9 +78,9 @@ Six lenses, all built from your logs.
 
 Plus a trajectory block (how your behavior shifted across the observed window), three to five representative projects (adaptive: flagships by significance, extra slots only for type diversity or comparable significance) — each carrying per-product orchestration counts: sessions per agent CLI (with overlapping vs disjoint activity periods), sub-agent delegations, and headless agent-dispatch commands (to the same tool or another; all lower bounds) — and a groundedness check (the prose has to track back to the data; below 60%, submission is blocked).
 
-At submit time everything is re-checked, not trusted: groundedness is recomputed on the file as it is now, the structured numbers are re-derived from your logs (the profile can't claim more sessions or commits than the logs contain), and the intake recomputes groundedness and the structural invariants server-side on what it receives. An incoherent hand-edit of `candidate.json` doesn't survive the trip; the log-level re-derivation runs only on your machine, since your logs never leave it.
+At submit time everything is re-checked, not trusted: groundedness is recomputed on the file as it is now, the structured numbers are re-derived from your logs and any enabled GitHub searches (the profile can't claim more sessions or commits than the logs contain), and the intake recomputes groundedness and the structural invariants server-side on what it receives. An incoherent hand-edit of `candidate.json` doesn't survive the trip; the log-level re-derivation runs only on your machine, since your logs never leave it.
 
-The profile also discloses its own coverage: a `sources` block records which log sources were read, at what capture level (*full* = tamper-evident records the authenticity screen can verify; *structural* = well-formed data without a verification story), and how many sessions each contributed. The window and every count are **lower bounds** of your real activity — logs rotate and old sessions are pruned, so what the tool can still see is never more than what you did. Like the authenticity score, this is a screen, not proof.
+The profile also discloses its own coverage: a `sources` block records which log sources were read, at what capture level (*full* = tamper-evident records the authenticity screen can verify; *structural* = well-formed data without a verification story), and how many sessions each contributed. The log window and log counts are **lower bounds** of your real activity — logs rotate and old sessions are pruned, so what the tool can still see is never more than what you did. Like the authenticity score, this is a screen, not proof.
 
 ## What it isn't
 
@@ -101,14 +113,14 @@ If you spot something we should change, [open an issue](https://github.com/Play-
 | | |
 |---|---|
 | `generate` *(default)* | full profile, locally |
-| `prepare` | only `out/narrative-input.json`, for writing the narrative manually |
+| `prepare` | write `out/narrative-input.json` for a manual narrative and save source choices |
 | `finalize --narrative-file out/narrative.json` | finalize after `prepare` |
-| `submit --dry-run` | write the exact outgoing payload to `out/payload-preview.json`, send nothing |
+| `submit --dry-run` | write the exact outgoing payload to `out/payload-preview.json`, send nothing to Play New |
 | `submit --yes` | send to Play New |
 | `machines` | list the other computers this one can reach (Tailscale, `~/.ssh/config`) |
 | `export` | run by `--machine` over SSH: this machine's redacted session records on stdout |
 
-All commands run as `node bin/apply-new.mjs <sub>` or as `apply-new <sub>` after `npm link`. Common flags: `--name`, `--email`, `--city`, `--status`, `--top N` (force the project count; default is adaptive 3–5), `--root <dir>`, the per-source roots and opt-outs from the Sources table above, `--tz <IANA zone>` (bucket the day-based counts — active days, streak — in your timezone instead of the UTC default; the zone you choose is recorded in the profile, which is also why UTC is the default: a zone names a place, and nothing location-shaped should leave your machine unless you opt in). Without Claude Code, set `ANTHROPIC_API_KEY` and the narrative goes through the API instead of your subscription — note that on this path the narrative input (usage counts, project labels and types, stack names, sampled prompts; no README, commit or other project text) is sent to api.anthropic.com under your own key, before any name-stripping; the tool warns when this happens, and an explicit `--narrative-file` always takes precedence over the key. The subscription and manual paths stay fully local until submit. Details in [PRIVACY.md](PRIVACY.md).
+All commands run as `node bin/apply-new.mjs <sub>` or as `apply-new <sub>` after `npm link`. Common flags: `--name`, `--email`, `--city`, `--status`, `--top N` (force the project count; default is adaptive 3–5), `--root <dir>`, the per-source roots and opt-outs from the Sources table above, `--tz <IANA zone>` (bucket the day-based counts — active days, streak — in your timezone instead of the UTC default; the zone you choose is recorded in the profile, which is also why UTC is the default: a zone names a place, and nothing location-shaped should leave your machine unless you opt in). Without Claude Code, set `ANTHROPIC_API_KEY` and the narrative goes through the API instead of your subscription — note that on this path the narrative input (usage and connected tool counts, project labels and types, stack names, sampled prompts; no README, commit or other project text) is sent to api.anthropic.com under your own key, before any name-stripping; the tool warns when this happens, and an explicit `--narrative-file` always takes precedence over the key. The subscription and manual paths send nothing to Play New until submit. Optional GitHub searches contact GitHub before submit. Details in [PRIVACY.md](PRIVACY.md).
 
 ## Tests
 

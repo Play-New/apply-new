@@ -14,6 +14,7 @@
 // Designed to be transparent: every flagged anchor is shown to the candidate
 // before submission so they can re-generate or edit if something is off.
 
+import { connectedEntries } from "./agentic-literacy.mjs";
 import { labelVocabulary } from "./digest.mjs";
 
 // Stack tokens AND AI-tooling vocabulary. A narrative that says "Claude" or
@@ -180,6 +181,7 @@ function collectSupportPool(profile) {
     for (const t of o.type ?? []) tags.add(t);
   }
 
+  for (const [, n] of connectedEntries(profile?.connectedTools)) addNumber(n);
   const u = profile?.agenticLiteracy?.uses;
   const hr = u?.headlessRuns;
   for (const n of [hr?.runs, hr?.folders, hr?.peakParallel, u?.skillInvocations, u?.agentMessages, u?.backgroundTasks, u?.workflows]) if (Number(n) >= 2) addNumber(n);
@@ -269,6 +271,7 @@ function classifyTextFields(profile) {
   // Returns a list of { where, text } prose fields to verify.
   const fields = [];
   if (profile?.summary) fields.push({ where: "summary", text: profile.summary });
+  if (profile?.agenticLiteracy?.narrative) fields.push({ where: "agenticLiteracy.narrative", text: profile.agenticLiteracy.narrative });
   if (profile?.cognitive?.narrative) fields.push({ where: "cognitive.narrative", text: profile.cognitive.narrative });
   if (profile?.trajectory?.narrative) fields.push({ where: "trajectory.narrative", text: profile.trajectory.narrative });
   if (profile?.distribution?.narrative) fields.push({ where: "distribution.narrative", text: profile.distribution.narrative });
