@@ -628,7 +628,10 @@ export function buildDigest(parsed) {
       }
       if (m.role === "user" && m.textRedacted.trim()) {
         p.userMessages++;
-        p.prompts.push(m.textRedacted.trim().replace(/\s+/g, " "));
+        p.prompts.push({
+          ts: Number.isFinite(t) ? t : Infinity, sessionId: String(s.sessionId ?? ""),
+          text: m.textRedacted.trim().replace(/\s+/g, " "),
+        });
       }
       for (const u of m.toolUses) {
         p.toolHist[u.name] = (p.toolHist[u.name] || 0) + 1;
@@ -759,8 +762,10 @@ export function buildDigest(parsed) {
 }
 
 function samplePrompts(prompts, max = 8, cap = 300) {
-  const sub = prompts.filter((p) => p.split(/\s+/).length >= 3 && !p.startsWith("<task-notification>") && !p.startsWith("Your task is to create a detailed summary"));
-  if (sub.length <= max) return sub.map((p) => p.slice(0, cap));
+  const sub = prompts.filter(({ text }) => text.split(/\s+/).length >= 3 && !text.startsWith("<task-notification>") && !text.startsWith("Your task is to create a detailed summary"));
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  sub.sort((a, b) => compare(a.ts, b.ts) || compare(a.sessionId, b.sessionId) || compare(a.text, b.text));
+  if (sub.length <= max) return sub.map((p) => p.text.slice(0, cap));
   const step = sub.length / max;
-  return Array.from({ length: max }, (_, i) => sub[Math.floor(i * step)].slice(0, cap));
+  return Array.from({ length: max }, (_, i) => sub[Math.floor(i * step)].text.slice(0, cap));
 }
