@@ -6,6 +6,7 @@
 // learning trajectory (what was searched for). Everything stays redacted and
 // keyed by repo, so worktrees of one product collapse into one project.
 
+import { createHash } from "node:crypto";
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, resolve, relative, posix } from "node:path";
 import { redactLocalPath, redactText } from "./redact.mjs";
@@ -45,10 +46,15 @@ function toArea(path, key) {
 // from the session's folder, then normalised, so "../x" and two spellings of
 // one file resolve before the checkout test; anything outside is not this
 // product's code.
-function toAreaIn(path, checkout, cwd) {
+function checkoutPath(path, checkout, cwd) {
   const abs = path.startsWith("/") || /^[A-Za-z]:\//.test(path) || !cwd ? path : `${cwd}/${path}`;
   const full = posix.normalize(abs);
-  return full.startsWith(checkout + "/") ? areaOf(full.slice(checkout.length + 1)) : null;
+  return full.startsWith(checkout + "/") ? full.slice(checkout.length + 1) : null;
+}
+
+function toAreaIn(path, checkout, cwd) {
+  const rel = checkoutPath(path, checkout, cwd);
+  return rel ? areaOf(rel) : null;
 }
 
 // An agent's own files (commands, skills, settings) are not product code, and
@@ -276,10 +282,10 @@ export function labelVocabulary() {
 
 // The first cwd of a cluster, in name order, that still exists on disk (else
 // the first in name order): never the first seen, which depends on file order.
-function resolveCwd(cwds, fallback) {
+function resolveCwd(cwds) {
   const sorted = [...cwds].sort();
   for (const c of sorted) if (c && existsSync(c)) return c;
-  return sorted[0] || fallback || "";
+  return sorted[0] || "";
 }
 
 // Extension of a (POSIX-normalised) file path, lowercased; null when none.
@@ -511,6 +517,21 @@ function productKeys(products) {
   return key;
 }
 
+export function delegatedEvidence(session, product) {
+  const cmds = [];
+  const edits = new Set();
+  for (const m of session.messages ?? []) {
+    for (const u of m.toolUses ?? []) {
+      if (u.cmd) cmds.push(u.cmd);
+      if (!u.path || !MUTATION.has(u.name)) continue;
+      const path = checkoutPath(u.path, product.checkout, session.cwdRedacted) ?? posix.normalize(u.path);
+      edits.add(createHash("sha256").update(path).digest("hex"));
+    }
+  }
+  const { commits, checksRun } = landingOf(cmds);
+  return { commits, checksRun, edits: [...edits] };
+}
+
 export function buildDigest(parsed) {
   const products = new Map();
   const roots = new Map();
@@ -524,24 +545,29 @@ export function buildDigest(parsed) {
     if (!products.has(folder)) products.set(folder, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted, roots));
   }
 
-  const keyOf = productKeys(products.values());
+  // Delegated runs join the same product keys, so a renamed clone with only headless work still merges.
+  const runProducts = (parsed.headlessRuns ?? []).map((r) => r.product).filter(Boolean);
+  const keyOf = productKeys([...products.values(), ...runProducts]);
   const byRepo = new Map();
-  for (const s of parsed.sessions) {
-    const product = products.get(at(s));
-    if (!product) continue;
+  function projectFor(product) {
     const key = keyOf(product.id);
-    // Tool paths still contain the redacted folder name.
-    const areaKey = !product.checkout && s.cwdRedacted ? repoKey(s.cwdRedacted) : product.label;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
-        repo: product.label, root: product.root, inRepo: !product.id.startsWith("path:"),
+        repo: product.label, root: product.root ?? null, inRepo: !product.id.startsWith("path:"),
         labelTs: -Infinity, rootTs: -Infinity,
-        cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
+        cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
         delegation: 0, planning: 0, firstTs: null, lastTs: null, depTech: new Set(),
       });
     }
-    const p = byRepo.get(key);
+    return byRepo.get(key);
+  }
+  for (const s of parsed.sessions) {
+    const product = products.get(at(s));
+    if (!product) continue;
+    // Tool paths still contain the redacted folder name.
+    const areaKey = !product.checkout && s.cwdRedacted ? repoKey(s.cwdRedacted) : product.label;
+    const p = projectFor(product);
     for (const t of product.depTech ?? []) p.depTech.add(t);
     if (s.cwdRaw && !p.cwds.includes(s.cwdRaw)) p.cwds.push(s.cwdRaw);
     p.sessions++;
@@ -591,6 +617,21 @@ export function buildDigest(parsed) {
     }
   }
 
+  for (const run of parsed.headlessRuns ?? []) {
+    if (!run.product) continue;
+    const p = projectFor(run.product);
+    const d = p.delegated ??= { runs: 0, from: null, to: null, commits: 0, checksRun: false, editedFiles: 0 };
+    const edits = p.edits ??= new Set();
+    d.runs++;
+    d.commits += run.commits;
+    d.checksRun ||= run.checksRun;
+    for (const hash of run.edits) edits.add(hash);
+    d.editedFiles = edits.size;
+    const from = month(run.from), to = month(run.to);
+    if (from && (!d.from || from < d.from)) d.from = from;
+    if (to && (!d.to || to > d.to)) d.to = to;
+  }
+
   // Ties broken by the product id, never by which session came first: the
   // representative pick takes the first of equal scores.
   const projects = [...byRepo.entries()]
@@ -605,7 +646,7 @@ export function buildDigest(parsed) {
       const designQueries = p.webQueries.filter((q) => DESIGN_RE.test(q)).length;
       // First cluster cwd that still exists — a deleted first worktree must not
       // disable dependency detection for the whole cluster.
-      const cwdRaw = resolveCwd(p.cwds, p.cwdRaw);
+      const cwdRaw = resolveCwd(p.cwds);
       const dispatchCommands = countDispatch(p.cmds);
       const knownTools = Object.keys(p.sources).filter((k) => k !== "unknown");
       const knownSpans = Object.entries(p.sourceSpans)
@@ -634,6 +675,7 @@ export function buildDigest(parsed) {
         from: p.firstTs ? month(new Date(p.firstTs).toISOString()) : null,
         to: p.lastTs ? month(new Date(p.lastTs).toISOString()) : null,
         sessions: p.sessions,
+        ...(p.delegated ? { delegated: p.delegated } : {}),
         userMessages: p.userMessages,
         // Code-volume signal for representative selection (edits/writes landed).
         mutations,
@@ -665,13 +707,13 @@ export function buildDigest(parsed) {
         // toolCount is pinned at 1 until a second source lands — absence of
         // fan-out here is never evidence that no fan-out happened, only that
         // one tool was read.
-        orchestration: {
+        orchestration: p.sessions ? {
           delegation: p.delegation,
           tools: p.sources,
           toolCount: Math.max(knownTools.length, 1),
           toolOverlap,
           dispatchCommands,
-        },
+        } : null,
         researchToMutation: ctx.researchToMutation,
         learningTopics: [...new Set(p.webQueries)].slice(0, 12),
         promptSamples: samplePrompts(p.prompts),

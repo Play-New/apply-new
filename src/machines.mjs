@@ -139,7 +139,7 @@ export async function readExport(stream) {
 }
 
 const sessionKey = (s) => `${s.source || "claude-code"}:${s.sessionId ?? `${s.cwdRedacted}|${s.firstTs}`}`;
-const runKey = (r) => JSON.stringify([r.source, r.folder, r.from, r.to]);
+const runKey = (r) => r.sha256 ?? JSON.stringify([r.source, r.folder, r.from, r.to]);
 
 // This machine's logs plus each other machine's export. A session or headless
 // run that a synced folder put on two machines counts once, and so does an
@@ -151,7 +151,7 @@ export function mergeMachines(local, remotes) {
   const files = [...(local.files ?? [])];
   const hashes = new Set(files.map((f) => f.sha256));
   const headlessRuns = [...(local.headlessRuns ?? [])];
-  const runs = new Set(headlessRuns.map(runKey));
+  const runs = new Map(headlessRuns.map((run, i) => [runKey(run), i]));
   const headless = { ...(local.headless ?? {}) };
   const subagentIds = { ...(local.subagentIds ?? {}) };
   const redaction = { hits: local.redaction?.hits ?? 0, charsRemoved: local.redaction?.charsRemoved ?? 0 };
@@ -171,8 +171,14 @@ export function mergeMachines(local, remotes) {
       files.push({ ...f, relPath: `${tag}/${f.relPath}` });
     }
     for (const run of r.headlessRuns ?? []) {
-      if (runs.has(runKey(run))) continue;
-      runs.add(runKey(run));
+      const key = runKey(run);
+      if (runs.has(key)) {
+        // A synced copy can be on a machine without the checkout.
+        const index = runs.get(key);
+        if (!headlessRuns[index].product && run.product) headlessRuns[index] = run;
+        continue;
+      }
+      runs.set(key, headlessRuns.length);
       headlessRuns.push(run);
       headless[run.source] = (headless[run.source] ?? 0) + 1;
     }

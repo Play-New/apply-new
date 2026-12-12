@@ -27,6 +27,7 @@ const CONTACT = ["name", "email", "city", "status"];
 const DOMAIN = ["label", "note"];
 const PROJECT = ["id", "selected", "type", "domain", "span", "sessions", "did", "whyRepresentative", "tech", "landing", "metrics"];
 const OTHER = ["type", "span", "sessions", "includedBy"];
+const DELEGATED = ["runs", "from", "to", "commits", "checksRun", "editedFiles"];
 
 const pick = (o, keys) => {
   if (!o || typeof o !== "object") return o ?? null;
@@ -34,6 +35,12 @@ const pick = (o, keys) => {
   for (const k of keys) if (k in o) out[k] = structuredClone(o[k]);
   return out;
 };
+
+function projectOut(p, fields) {
+  const out = pick(p, fields);
+  if (p.delegated && typeof p.delegated === "object") out.delegated = pick(p.delegated, DELEGATED);
+  return out;
+}
 
 // A link artifact leaves as is; a file artifact leaves as its file name only,
 // never its local path.
@@ -61,12 +68,12 @@ export function buildPayload(profile) {
   if (Array.isArray(profile.domains)) payload.domains = profile.domains.map((d) => pick(d, DOMAIN));
   if (Array.isArray(profile.projects)) {
     payload.projects = profile.projects.map((p) => {
-      const out = pick(p, PROJECT);
+      const out = projectOut(p, PROJECT);
       if ("artifact" in p) out.artifact = artifactOut(p.artifact);
       return out;
     });
   }
-  if (Array.isArray(profile.otherProjects)) payload.otherProjects = profile.otherProjects.map((o) => pick(o, OTHER));
+  if (Array.isArray(profile.otherProjects)) payload.otherProjects = profile.otherProjects.map((o) => projectOut(o, OTHER));
   return payload;
 }
 

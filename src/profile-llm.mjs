@@ -25,6 +25,8 @@ You receive a JSON with the selected projects (opaque ids p1, p2, ...), each wit
 
 The orchestration block has: delegation (sub-agent Task calls inside sessions), tools (per-CLI session split, e.g. {"claude-code": 38, "opencode": 12}), toolCount (distinct agent CLIs; an "unknown" bucket never counts as one), toolOverlap (true when at least two CLIs were active in overlapping periods; false when their eras are disjoint; null when there is nothing to compare), and dispatchCommands (shell commands that launched an agent CLI headless — which may target the same CLI: claude -p from a Claude Code session is the most common case). Apply these caveats strictly: every count is a lower bound — under single-source capture toolCount is pinned at 1 and dispatchCommands misses wrapped or nested launchers — so NEVER present toolCount 1 or dispatchCommands 0 as evidence that the candidate did not orchestrate or fan out. toolCount >= 2 with toolOverlap false means the CLIs were used in different periods: describe that as tool adoption or migration, never as concurrent fan-out. Describe cross-CLI fan-out only when toolOverlap is true; dispatchCommands > 0 is evidence of programmatic agent dispatch, not of cross-CLI fan-out on its own.
 
+The optional delegated block counts headless runs, git commit invocations, whether checks ran and distinct edited files. Keep these separate from personal sessions and landing. Never infer success, personal habits or the task itself from these counts.
+
 You also receive a TRAJECTORY block (what changed over the window) with: behavioral shifts (numbers, early vs late half), topic clusters from web research, new vocabulary adopted late, principles the candidate added to their own CLAUDE.md / README diffs, and compaction summaries the model wrote about earlier sessions.
 
 For the trajectory narrative, focus on STRATEGIC AND CULTURAL change, NOT on stack adopted (the stack is rendered separately). Think: how their way of working evolved, what they came to value, the mental models they took on. Cite the numbers when they back a claim. Stay evidence-based.
@@ -33,7 +35,7 @@ You may also receive a PRACTICE_INTENSITY block with active-days ratio, median s
 
 You may also receive a WORK_DISTRIBUTION block: products, sessions, mean/median sessions per product, top-3 concentration share, multi-month product share, and a pre-classified shape (portfolio / balanced / deep focus). Write 1-2 sentences in distribution.narrative on how this person spreads their work: many products each touched briefly (portfolio steering, direction across fronts) vs few products returned to repeatedly (sustained building, continuity). Say what this implies about how they engage. Neither pole is better; no judgement. The summary should also reflect this breadth-vs-depth shape in one clause.
 
-You may also receive a DOMAIN_EVIDENCE array covering ALL products (not just the selected ones), each with: type tags, sessions, span, stack, code areas, web-search topics. From it, derive 3-5 aggregate DOMAINS — the fields of work this person operates in (e.g. "talent and creator operations", "business intelligence and finance ops", "agentic platforms and tooling", "nonprofit / civic"). For each domain output: label (abstract, NO proper names), products (how many products fall in it), sessions (their summed sessions), note (optional, 1 short clause of evidence). Every product should be assigned to exactly one domain; products + sessions across domains must not exceed the totals. The summary must say WHAT this person works on (the top domains) as well as how they work.
+You may also receive a DOMAIN_EVIDENCE array covering products with personal sessions, each with: type tags, sessions, span, stack, code areas, web-search topics. From it, derive 3-5 aggregate DOMAINS — the fields of work this person operates in (e.g. "talent and creator operations", "business intelligence and finance ops", "agentic platforms and tooling", "nonprofit / civic"). For each domain output: label (abstract, NO proper names), products (how many products fall in it), sessions (their summed sessions), note (optional, 1 short clause of evidence). Every product should be assigned to exactly one domain; products + sessions across domains must not exceed the totals. The summary must say WHAT this person works on (the top domains) as well as how they work.
 
 You may also receive an AGENTIC_LITERACY block with three groups of counts:
   - uses: sub-agent delegations, task-tracking events, slash commands (built-in vs custom), MCP servers (public vs custom).
@@ -94,7 +96,7 @@ function scrubExamples(examples) {
 // name a project to the candidate; submit strips it.
 function narrativeInput(selected, { trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, allProjects }) {
   return {
-    domainEvidence: (allProjects ?? []).map((p) => ({
+    domainEvidence: (allProjects ?? []).filter((p) => p.sessions || !p.delegated).map((p) => ({
       type: p.type,
       sessions: p.sessions,
       span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
@@ -102,12 +104,16 @@ function narrativeInput(selected, { trajectory, aiRelationship, agenticLiteracy,
     })),
     projects: selected.map((p, i) => ({
       id: `p${i + 1}`,
-      repoLabel: p.repo || null,
+      repoLabel: p.sessions || !p.delegated ? p.repo || null : null,
       type: p.type,
       span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
       sessions: p.sessions,
       tech: p.tech,
       landing: p.landing,
+      ...(p.delegated ? { delegated: {
+        runs: p.delegated.runs, commits: p.delegated.commits,
+        checksRun: p.delegated.checksRun, editedFiles: p.delegated.editedFiles,
+      } } : {}),
       orchestration: p.orchestration ?? null,
       promptSamples: p.promptSamples,
     })),
@@ -212,6 +218,10 @@ export function selectionDrift(saved, fresh) {
   if (a.length !== b.length) return `prepare selected ${a.length} projects, the logs now give ${b.length}: run apply-new prepare again`;
   for (const [i, p] of a.entries()) {
     if (p.id !== b[i].id || p.repoLabel !== b[i].repoLabel) return `${p.id} was ${p.repoLabel ?? "unlabelled"} at prepare and is ${b[i].repoLabel ?? "unlabelled"} now: run apply-new prepare again`;
+    // For a delegated-only project these counts are the only evidence the writer could use to distinguish it.
+    if (!p.repoLabel && JSON.stringify(p.delegated) !== JSON.stringify(b[i].delegated)) {
+      return `${p.id} has different delegated counts now: run apply-new prepare again`;
+    }
   }
   return null;
 }

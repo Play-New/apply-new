@@ -21,6 +21,7 @@
 // `sources.<name>` block below without touching the others.
 
 import { createHash } from "node:crypto";
+import { delegatedEvidence, isEphemeralSession, resolveProduct } from "./digest.mjs";
 import { readClaudeCode } from "./adapters/claude-code.mjs";
 import { readOpencode, readOpencodeJson, defaultOpencodeRoot, mergeSources } from "./adapters/opencode.mjs";
 import { readCodex, defaultCodexRoot } from "./adapters/codex.mjs";
@@ -92,6 +93,7 @@ export function readAllSources({ claudeRoot, sources }) {
   const children = new Map();
   const kept = bundles.map((parsed) => {
     const setAside = new Set();
+    const batch = [];
     const sessions = parsed.sessions.filter((s) => {
       if (!s.subagent && !s.headless) return true;
       const source = s.source || "claude-code";
@@ -101,11 +103,14 @@ export function readAllSources({ claudeRoot, sources }) {
         children.get(source).add(createHash("sha256").update(String(s.sessionId)).digest("hex"));
       } else {
         headless[source] = (headless[source] ?? 0) + 1;
-        runs.push(s);
+        batch.push(s);
       }
       for (const file of s.files ?? []) setAside.add(file);
       return false;
     });
+    if (batch.length) {
+      for (const run of headlessRunsOf(batch, parsed.files)) runs.push(run);
+    }
     // Mixed files still belong to the person's log consistency screen.
     for (const s of sessions) for (const file of s.files ?? []) setAside.delete(file);
     const files = (parsed.files ?? []).filter((f) => !setAside.has(f.relPath));
@@ -113,16 +118,29 @@ export function readAllSources({ claudeRoot, sources }) {
   });
   const merged = kept.length > 1 ? mergeSources(...kept) : kept[0];
   const subagentIds = Object.fromEntries([...children].map(([source, ids]) => [source, [...ids]]));
-  return { ...merged, headless, headlessRuns: headlessRunsOf(runs), subagentIds };
+  return { ...merged, headless, headlessRuns: runs.sort(byStart), subagentIds };
 }
 
-// What orchestration evidence keeps of a headless run: where and when it ran.
-// Its prompts were written by a script, so no text is kept.
-export function headlessRunsOf(sessions) {
-  return sessions
-    .map((s) => {
-      const ts = (s.messages ?? []).map((m) => m.ts).filter(Boolean).sort();
-      return { source: s.source || "claude-code", folder: s.cwdRedacted || "", from: ts[0] ?? null, to: ts.at(-1) ?? null };
-    })
-    .sort((a, b) => `${a.from}|${a.folder}`.localeCompare(`${b.from}|${b.folder}`));
+const byStart = (a, b) => `${a.from}|${a.folder}`.localeCompare(`${b.from}|${b.folder}`);
+
+// Resolve on the machine that owns the checkout, before discarding tool calls.
+export function headlessRunsOf(sessions, files = []) {
+  const hashes = new Map(files.map((f) => [f.relPath, f.sha256]));
+  const products = new Map();
+  return sessions.map((s) => {
+    const ts = (s.messages ?? []).map((m) => Date.parse(m.ts)).filter(Number.isFinite).sort((a, b) => a - b);
+    const source = s.source || "claude-code";
+    const run = { source, folder: s.cwdRedacted || "",
+      from: ts.length ? new Date(ts[0]).toISOString() : null, to: ts.length ? new Date(ts.at(-1)).toISOString() : null };
+    const ids = (s.files ?? []).map((file) => hashes.get(file)).filter(Boolean).sort();
+    // Claude can put several runs in one file, while Codex can derive its id from a renamed file.
+    if (ids.length) run.sha256 = source === "codex" ? ids[0]
+      : createHash("sha256").update(JSON.stringify([s.sessionId, ids])).digest("hex");
+    if (isEphemeralSession(s)) return run;
+    const cwd = s.cwdRaw || s.cwdRedacted || "";
+    if (!products.has(cwd)) products.set(cwd, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted));
+    const product = products.get(cwd);
+    if (product.id.startsWith("path:")) return run;
+    return { ...run, product: { id: product.id, label: product.label, ...(product.rootCommits?.length ? { rootCommits: product.rootCommits } : {}) }, ...delegatedEvidence(s, product) };
+  });
 }
