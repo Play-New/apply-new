@@ -170,6 +170,7 @@ test("submit bounds automation claims across both lists with the same label", ()
   for (const [field, value] of Object.entries({ runs: 44, count: 3, from: "2026-01", to: "2026-07" })) {
     const result = check({ ...facts, [field]: value });
     assert.equal(result.excessClaims, 1, field);
+    assert.equal(result.delegatedExcess, 0, field);
     assert.match(result.issues[0], new RegExp("automations[.]" + field));
   }
   assert.ok(check({ count: -1 }).issues.length);
@@ -331,6 +332,13 @@ test("submit rebuilds representative and inventory counts and whitelists their f
   assert.doesNotMatch(JSON.stringify(payload), /private-|toy-wheel|toy-moon/);
 });
 
+test("consistency counts delegated excess separately when other claims also exceed the logs", () => {
+  const projects = [{ repoLabel: "toy", sessions: 2, delegated: { runs: 9, commits: 1 } }];
+  const result = assessAgainstLogs({ projects }, [{ repo: "toy", sessions: 1, automations: { count: 1, runs: 10 } }]);
+  assert.equal(result.excessClaims, 3);
+  assert.equal(result.delegatedExcess, 2);
+});
+
 test("consistency bounds every delegated claim across both lists and shared labels", () => {
   const facts = { ...one, checksRun: false };
   const logs = [{ repo: "toy", delegated: facts }, { repo: "toy", delegated: facts }];
@@ -341,6 +349,7 @@ test("consistency bounds every delegated claim across both lists and shared labe
   for (const [field, value] of Object.entries({ runs: 2, commits: 2, editedFiles: 2, checksRun: true, from: "2026-02", to: "2026-05" })) {
     const result = check({ ...facts, [field]: value });
     assert.equal(result.excessClaims, 1, field);
+    assert.equal(result.delegatedExcess, 1, field);
     assert.match(result.issues[0], new RegExp("delegated[.]" + field));
   }
   assert.ok(check({ ...facts, runs: -1 }).issues.length);

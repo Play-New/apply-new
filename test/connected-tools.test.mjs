@@ -60,7 +60,7 @@ function fixture(t) {
     assert.equal(result.status, status, result.stderr + result.stdout);
     assert.doesNotMatch(result.stdout + result.stderr, leak);
     const events = readFileSync(join(dir, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(JSON.parse);
-    return { events, calls: events.filter((e) => e.command), delays: events.filter((e) => e.delay).map((e) => e.delay), stderr: result.stderr };
+    return { events, calls: events.filter((e) => e.command), delays: events.filter((e) => e.delay).map((e) => e.delay), stdout: result.stdout, stderr: result.stderr };
   }
   return { cli, add, read, save, narrative, json: (file) => JSON.parse(read(file)) };
 }
@@ -109,6 +109,27 @@ test("prepare pins finalize and submit to the same instant even after new messag
   delete p.window.days;
   f.save("candidate.json", p);
   assert.match(f.cli(["submit", "--dry-run"], totals, 2).stderr, /regenerate.*oldest.*deleted/i);
+});
+
+test("submit explains the automation threshold only for excess delegated work", (t) => {
+  const f = fixture(t);
+  f.cli(["prepare"]);
+  f.save("narrative.json", f.narrative);
+  f.cli(["finalize"]);
+  const p = f.json("candidate.json");
+  const preview = (claim) => {
+    f.save("candidate.json", { ...p, projects: [{ ...p.projects[0], ...claim }] });
+    return f.cli(["submit", "--dry-run"], totals, 2).stdout;
+  };
+  const sessions = preview({ sessions: 3 });
+  assert.match(sessions, /claims 3 sessions, logs show 2/);
+  assert.match(sessions, /Claude Code prunes sessions/);
+  assert.doesNotMatch(sessions, /automation/);
+  const delegated = preview({ delegated: { runs: 9 } });
+  assert.match(delegated, /delegated[.]runs claims 9, logs show 0/);
+  assert.match(delegated, /scheduled agent.*automation threshold/i);
+  assert.match(delegated, /earlier delegated runs.*automation/i);
+  assert.match(delegated, /regenerate now and submit right away/);
 });
 
 test("gh searches the fixed UTC date range once each, returning only deterministic counts", (t) => {
