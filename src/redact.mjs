@@ -11,7 +11,7 @@
 import os from "node:os";
 import { basename } from "node:path";
 
-const RULES = [
+const STRUCTURAL_RULES = [
   // Secrets first, before anything else can partially mask them.
   { re: /\bsk-ant-[A-Za-z0-9_-]{16,}/g, to: "⟨anthropic-key⟩" },
   { re: /\bsk-[A-Za-z0-9]{20,}/g, to: "⟨api-key⟩" },
@@ -70,16 +70,25 @@ function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const RULES = [...STRUCTURAL_RULES];
 for (const name of localAccountNames()) {
   RULES.push({ re: new RegExp(escapeRegExp(name), "gi"), to: "⟨user⟩" });
 }
 
-/** Redact a single string. Returns the redacted string. */
-export function redactText(input) {
+function redact(input, rules) {
   if (typeof input !== "string" || input.length === 0) return input;
   let out = input;
-  for (const { re, to } of RULES) out = out.replace(re, to);
+  for (const { re, to } of rules) out = out.replace(re, to);
   return out;
+}
+
+export function redactText(input) {
+  return redact(input, RULES);
+}
+
+// Local labels keep account substrings in project names, never the home segment or secrets.
+export function redactLocalPath(path) {
+  return redact(path.replace(/\\/g, "/"), STRUCTURAL_RULES);
 }
 
 /** Count how many redactions a string would trigger (for the redaction-rate signal). */
