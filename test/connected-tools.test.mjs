@@ -60,7 +60,7 @@ function fixture(t) {
     assert.equal(result.status, status, result.stderr + result.stdout);
     assert.doesNotMatch(result.stdout + result.stderr, leak);
     const events = readFileSync(join(dir, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(JSON.parse);
-    return { calls: events.filter((e) => e.command), delays: events.filter((e) => e.delay).map((e) => e.delay), stderr: result.stderr };
+    return { events, calls: events.filter((e) => e.command), delays: events.filter((e) => e.delay).map((e) => e.delay), stderr: result.stderr };
   }
   return { cli, add, read, save, narrative, json: (file) => JSON.parse(read(file)) };
 }
@@ -105,13 +105,18 @@ test("gh searches whole UTC months once each, returning only deterministic count
   assert.equal(f.json("narrative-input.json").connectedTools.github, undefined);
 });
 
-test("missing gh, logout and incomplete or invalid answers disclose once and drop all GitHub counts", (t) => {
+test("gh spaces the five searches without waiting before the first or after the last", (t) => {
+  const { events } = fixture(t).cli(["prepare", "--github"]);
+  assert.deepEqual(events.map((e) => e.command ?? e.delay), ["gh", 2000, "gh", 2000, "gh", 2000, "gh", 2000, "gh"]);
+});
+
+test("missing gh, logout and malformed or invalid answers disclose once and drop all GitHub counts", (t) => {
   const f = fixture(t);
   for (const [failure, reason] of [
     [{ error: { code: "ENOENT" } }, /not found/i],
     ["To get started with GitHub CLI, please run: gh auth login", /login|logged/i],
     ["gh: Bad credentials (HTTP 401) phantom-orbit", /login|logged/i],
-    [{ status: 0, stdout: '{"total_count":9,"incomplete_results":true}' }, /incomplete/i],
+    [{ status: 0, stdout: '{"total_count":9}' }, /incomplete/i],
     [{ status: 0, stdout: '{"total_count":-1,"incomplete_results":false}' }, /invalid/i],
     [{ status: 0, stdout: "bad" }, /invalid/i],
   ]) {
@@ -124,14 +129,96 @@ test("missing gh, logout and incomplete or invalid answers disclose once and dro
   }
 });
 
-test("only rate limits and network failures retry with bounded exponential backoff", (t) => {
+const incomplete = { status: 0, stdout: '{"total_count":9,"incomplete_results":true}' };
+
+test("an incomplete search retries the same query and keeps only the complete count", (t) => {
   const f = fixture(t);
-  for (const failure of ["gh: API rate limit exceeded (HTTP 403)", "HTTP 429: secondary rate limit",
-    "dial tcp: lookup github.invalid: no such host", { error: { code: "ETIMEDOUT" } }, { error: { code: "ECONNRESET" } }]) {
+  const { calls, delays } = f.cli(["prepare", "--github"], [51, incomplete, ...totals.slice(1)]);
+  assert.deepEqual(f.json("narrative-input.json").connectedTools.github, github);
+  assert.deepEqual(calls[1], calls[2]);
+  assert.deepEqual(delays, [2000, 1000, 2000, 2000, 2000]);
+});
+
+for (const [kind, middle] of [["incomplete search", incomplete], ["network error", "connection reset"]]) {
+  test("an incomplete third attempt drops all counts after a prior " + kind, (t) => {
+    const f = fixture(t);
+    const { calls, delays, stderr } = f.cli(["prepare", "--github"], [51, incomplete, middle, incomplete, 23]);
+    assert.equal(calls.length, 4);
+    assert.deepEqual(delays, [2000, 1000, 2000]);
+    assert.deepEqual(stderr.split("\n").filter((line) => /GitHub/.test(line)), ["Skipping GitHub: incomplete search."]);
+    assert.equal(f.json("narrative-input.json").connectedTools.github, undefined);
+  });
+}
+
+test("a rate limit beyond the wait cap skips immediately", (t) => {
+  const f = fixture(t);
+  const { calls, delays, stderr } = f.cli(["prepare", "--github"], ["HTTP 429\nRetry-After: 301", ...totals]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(delays, []);
+  assert.match(stderr, /Skipping GitHub: .*rate limit.*wait/i);
+  assert.doesNotMatch(stderr, /waiting/i);
+  assert.equal(f.json("narrative-input.json").connectedTools.github, undefined);
+});
+
+const primary = "gh: API rate limit exceeded (HTTP 403) phantom-orbit";
+const secondary = "gh: You have exceeded a secondary rate limit. Please wait a few minutes (HTTP 403)";
+for (const [kind, failure] of [["primary", primary], ["secondary", secondary], ["429", "HTTP 429: secondary rate limit"]]) {
+  test(kind + " rate limit reports each exponential wait without diagnostics", (t) => {
+    const f = fixture(t);
+    const { calls, delays, stderr } = f.cli(["prepare", "--github"], [failure, failure, ...totals]);
+    assert.deepEqual(delays, [60000, 120000, 2000, 2000, 2000, 2000]);
+    assert.deepEqual(calls[0], calls[2]);
+    const waits = stderr.split("\n").filter((line) => /waiting/i.test(line));
+    assert.equal(waits.length, 2);
+    assert.match(waits[0], /60 seconds/);
+    assert.match(waits[1], /120 seconds/);
+    assert.deepEqual(f.json("narrative-input.json").connectedTools.github, github);
+  });
+}
+
+for (const [hint, failure] of [
+  ["Retry-After seconds", secondary + "\nRetry-After: 17"],
+  ["Retry-After date", primary + "\nRetry-After: Mon, 01 Jan 2024 00:00:17 GMT"],
+  ["reset in stdout", { status: 1, stderr: primary, stdout: "X-RateLimit-Reset: 1704067217" }],
+  ["JSON retry_after", { status: 1, stderr: "HTTP 429", stdout: '{"message":"secondary rate limit phantom-orbit","retry_after":17}' }],
+]) {
+  test("rate limit uses " + hint, (t) => {
+    const f = fixture(t);
+    const { delays, stderr } = f.cli(["prepare", "--github"], [failure, ...totals]);
+    assert.equal(delays[0], 17000);
+    assert.match(stderr, /waiting 17 seconds/i);
+    assert.deepEqual(f.json("narrative-input.json").connectedTools.github, github);
+  });
+}
+
+test("rate limit waits and search spacing share a five minute cap across queries", (t) => {
+  const f = fixture(t);
+  const { calls, delays, stderr } = f.cli(["prepare", "--github"], [
+    primary + "\nRetry-After: 180", 51, secondary + "\nRetry-After: 119", ...totals.slice(1),
+  ]);
+  assert.deepEqual(delays, [180000, 2000]);
+  assert.equal(calls.length, 3);
+  assert.match(stderr, /Skipping GitHub: .*rate limit.*wait/i);
+  assert.doesNotMatch(stderr, /waiting 119/i);
+  assert.equal(f.json("narrative-input.json").connectedTools.github, undefined);
+});
+
+test("a persistent rate limit skips after three attempts without another wait", (t) => {
+  const f = fixture(t);
+  const { calls, delays, stderr } = f.cli(["prepare", "--github"], Array(3).fill(primary + "\nRetry-After: invalid"));
+  assert.equal(calls.length, 3);
+  assert.deepEqual(delays, [60000, 120000]);
+  assert.match(stderr, /Skipping GitHub: .*rate limit/i);
+  assert.equal(f.json("narrative-input.json").connectedTools.github, undefined);
+});
+
+test("network failures keep short bounded retries and unrelated HTTP errors stop immediately", (t) => {
+  const f = fixture(t);
+  for (const failure of ["dial tcp: lookup github.invalid: no such host", { error: { code: "ETIMEDOUT" } }, { error: { code: "ECONNRESET" } }]) {
     const { calls, delays } = f.cli(["prepare", "--github"], [failure, failure, ...totals]);
     assert.equal(calls.length, 7);
     assert.deepEqual(calls[0], calls[2]);
-    assert.ok(delays.length === 2 && delays[1] === 2 * delays[0]);
+    assert.deepEqual(delays, [1000, 2000, 2000, 2000, 2000, 2000]);
     assert.deepEqual(f.json("narrative-input.json").connectedTools.github, github);
   }
   for (const failure of ["HTTP 403: forbidden", "HTTP 429", "rate limit", "HTTP 422: invalid query"]) {
