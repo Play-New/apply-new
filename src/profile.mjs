@@ -139,6 +139,12 @@ export function selectRepresentatives(all, n = "auto") {
 
 // --- cognitive tags from aggregate signals -----------------------------------
 
+const TAG = {
+  researchFirst: "research-first", decomposer: "decomposer", orchestrator: "orchestrator",
+  verificationHeavy: "verification-heavy", riskCalibrated: "risk-calibrated",
+};
+export const COGNITIVE_TAGS = Object.freeze(Object.values(TAG));
+
 function cognitiveTags(projects, fingerprint) {
   const tags = [];
   const totalCommits = projects.reduce((n, p) => n + (p.landing.commits || 0), 0);
@@ -148,11 +154,11 @@ function cognitiveTags(projects, fingerprint) {
   const rms = projects.map((p) => p.researchToMutation).filter((x) => x != null);
   const avgRM = rms.length ? rms.reduce((a, b) => a + b, 0) / rms.length : 0;
 
-  if (avgRM > 2) tags.push("research-first");
-  if ((fingerprint?.style?.medianPromptWords || 0) >= 25) tags.push("decomposer");
-  if (totalDeleg >= 15) tags.push("orchestrator");
-  if (projects.length && checks >= projects.length / 2) tags.push("verification-heavy");
-  if (totalCommits > 20 && totalReverts / Math.max(totalCommits, 1) < 0.1) tags.push("risk-calibrated");
+  if (avgRM > 2) tags.push(TAG.researchFirst);
+  if ((fingerprint?.style?.medianPromptWords || 0) >= 25) tags.push(TAG.decomposer);
+  if (totalDeleg >= 15) tags.push(TAG.orchestrator);
+  if (projects.length && checks >= projects.length / 2) tags.push(TAG.verificationHeavy);
+  if (totalCommits > 20 && totalReverts / Math.max(totalCommits, 1) < 0.1) tags.push(TAG.riskCalibrated);
   return tags;
 }
 
@@ -163,6 +169,8 @@ function cognitiveTags(projects, fingerprint) {
 // "structural" = well-formed session data with no verification story.
 // Unknown sources default to structural — honesty about what we can't verify.
 const CAPTURE_LEVEL = { "claude-code": "full" };
+const DEFAULT_CAPTURE_LEVEL = "structural";
+export const CAPTURE_LEVELS = Object.freeze([...Object.values(CAPTURE_LEVEL), DEFAULT_CAPTURE_LEVEL]);
 
 // Per-source coverage summary for the profile: which sources were read, at
 // what capture level, how many sessions each contributed, over which months.
@@ -192,7 +200,7 @@ export function summarizeSources(parsed) {
   if (!by.size) return null;
   return [...by.values()].map((e) => ({
     source: e.source,
-    captureLevel: CAPTURE_LEVEL[e.source] ?? "structural",
+    captureLevel: CAPTURE_LEVEL[e.source] ?? DEFAULT_CAPTURE_LEVEL,
     sessions: e.sessions,
     attributed: e.sessions - e.temporaryFolder,
     unattributed: { total: e.temporaryFolder, temporaryFolder: e.temporaryFolder },
@@ -233,6 +241,10 @@ export function logChecks({ checks, score }) {
     .map(({ id, status }) => ({ id, status }));
 }
 
+export const PROFILE_SCHEMA = "playnew-profile/v1";
+const INVENTORY = "tool:inventory";
+export const INCLUDED_BY = Object.freeze([INVENTORY]);
+
 export function assembleProfile({ window = fixedWindow(), contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines, shortRetentionMachines }) {
   const selected = projects.filter((p) => p.selected);
   const others = projects.filter((p) => !p.selected);
@@ -240,7 +252,7 @@ export function assembleProfile({ window = fixedWindow(), contact, projects, nar
   const nById = (i) => narrative?.projects?.find((x) => x.id === `p${i + 1}`) || {};
 
   return {
-    schema: "playnew-profile/v1",
+    schema: PROFILE_SCHEMA,
     generatedAt: window.to,
     // The candidate's only declared identity. No surname in v1.
     contact: contact && typeof contact === "object" ? contact : { name: contact || null },
@@ -288,7 +300,7 @@ export function assembleProfile({ window = fixedWindow(), contact, projects, nar
     })),
     otherProjects: others.map((p) => ({
       repoLabel: p.repo || null,
-      type: p.type, span: { from: p.from, to: p.to }, sessions: p.sessions, includedBy: "tool:inventory",
+      type: p.type, span: { from: p.from, to: p.to }, sessions: p.sessions, includedBy: INVENTORY,
       ...(p.delegated ? { delegated: p.delegated } : {}),
       ...(p.automations ? { automations: p.automations } : {}),
     })),

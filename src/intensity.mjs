@@ -20,6 +20,11 @@ import { activeDayKeys, dayKeyFor, DEFAULT_TZ } from "./days.mjs";
 import { median } from "./stats.mjs";
 import { DAY_MS, WINDOW_DAYS } from "./window.mjs";
 
+const CADENCE = { occasional: "occasional", weekly: "weekly", regular: "heavy regular", daily: "daily driver" };
+const SESSION = { short: "short bursts", focused: "focused sessions", deep: "deep sessions", marathon: "marathon sessions" };
+export const CADENCES = Object.freeze(Object.values(CADENCE));
+export const SESSION_SHAPES = Object.freeze(Object.values(SESSION));
+
 export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   const sessions = parsed?.sessions ?? [];
   if (sessions.length === 0) return null;
@@ -93,15 +98,15 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   for (const v of perDayToolCalls.values()) if (v > peakDayToolCalls) peakDayToolCalls = v;
 
   // Cadence band — purely for the LLM narrative, not a grade.
-  let cadence = "occasional";
-  if (activeDaysRatio >= 0.6) cadence = "daily driver";
-  else if (activeDaysRatio >= 0.3) cadence = "heavy regular";
-  else if (activeDaysRatio >= 0.1) cadence = "weekly";
+  let cadence = CADENCE.occasional;
+  if (activeDaysRatio >= 0.6) cadence = CADENCE.daily;
+  else if (activeDaysRatio >= 0.3) cadence = CADENCE.regular;
+  else if (activeDaysRatio >= 0.1) cadence = CADENCE.weekly;
 
-  let sessionShape = "short bursts";
-  if (medianSessionToolCalls >= 200) sessionShape = "marathon sessions";
-  else if (medianSessionToolCalls >= 50) sessionShape = "deep sessions";
-  else if (medianSessionToolCalls >= 20) sessionShape = "focused sessions";
+  let sessionShape = SESSION.short;
+  if (medianSessionToolCalls >= 200) sessionShape = SESSION.marathon;
+  else if (medianSessionToolCalls >= 50) sessionShape = SESSION.deep;
+  else if (medianSessionToolCalls >= 20) sessionShape = SESSION.focused;
 
   return {
     observedDays,
