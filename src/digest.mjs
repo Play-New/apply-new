@@ -10,6 +10,7 @@ import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, resolve, relative, posix } from "node:path";
 import { redactLocalPath, redactText } from "./redact.mjs";
 import { readLocal } from "./local-file.mjs";
+import { rootCommits, validRootCommits } from "./enrich.mjs";
 import { webQuery, primitiveOf } from "./adapters/tool-vocab.mjs";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
@@ -170,7 +171,7 @@ function originOf(main) {
 //   checkout the session's checkout as a redacted path, where file paths are
 //            cut into code areas
 //   root     the main repository's path, for local enrichment and stack
-export function resolveProduct(cwdRaw, cwdRedacted) {
+export function resolveProduct(cwdRaw, cwdRedacted, roots = new Map()) {
   const checkout = cwdRaw && existsSync(cwdRaw) ? gitRoot(cwdRaw) : null;
   if (checkout) {
     let main = checkout;
@@ -184,8 +185,10 @@ export function resolveProduct(cwdRaw, cwdRedacted) {
     const below = relative(checkout, cwdRaw).split(/[\\/]/).filter(Boolean).length;
     const segs = (cwdRedacted || "").split("/");
     const origin = originOf(main);
+    if (!roots.has(main)) roots.set(main, rootCommits(main));
     return {
       id: origin ? `origin:${origin}` : `git:${main}`,
+      rootCommits: roots.get(main),
       label: posix.basename(redactLocalPath(main)) || "unknown",
       checkout: cwdRedacted ? segs.slice(0, segs.length - below).join("/") : null,
       root: main,
@@ -246,8 +249,8 @@ export function depTechOf(dir) {
 // What only the machine that holds a working folder can answer: the product
 // it belongs to and the stack its manifests declare. Another machine reads
 // that folder's sessions through these facts.
-export function productFacts(cwdRaw, cwdRedacted) {
-  const product = resolveProduct(cwdRaw, cwdRedacted);
+export function productFacts(cwdRaw, cwdRedacted, roots) {
+  const product = resolveProduct(cwdRaw, cwdRedacted, roots);
   const dir = product.root ?? (cwdRaw && existsSync(cwdRaw) ? findRepoRoot(cwdRaw) : null);
   return { ...product, root: null, depTech: dir ? depTechOf(dir) : [] };
 }
@@ -483,31 +486,62 @@ function landingOf(cmds) {
   return { commits, reverts, checksRun };
 }
 
+// A later checkout can connect two earlier histories, so join ids before counting sessions.
+function productKeys(products) {
+  const parent = new Map();
+  const first = new Map();
+  function key(id) {
+    let k = id;
+    while (parent.has(k)) k = parent.get(k);
+    if (k !== id) parent.set(id, k);
+    return k;
+  }
+  for (const { id, rootCommits } of products) {
+    if (!validRootCommits(rootCommits)) continue;
+    for (const hash of rootCommits) {
+      if (!first.has(hash)) {
+        first.set(hash, id);
+        continue;
+      }
+      const a = key(id), b = key(first.get(hash));
+      if (a < b) parent.set(b, a);
+      if (b < a) parent.set(a, b);
+    }
+  }
+  return key;
+}
+
 export function buildDigest(parsed) {
-  const byRepo = new Map();
   const products = new Map();
+  const roots = new Map();
+  const at = (s) => `${s.machine ?? ""}\0${s.cwdRaw || s.cwdRedacted || ""}`;
 
   for (const s of parsed.sessions) {
     if (isEphemeralSession(s)) continue;
-    const cwd = s.cwdRaw || s.cwdRedacted || "";
     // A session from another machine carries its product, resolved on the
     // disk that holds its folder; the same path on two machines is two folders.
-    const at = `${s.machine ?? ""}\0${cwd}`;
-    if (!products.has(at)) products.set(at, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted));
-    const product = products.get(at);
-    const key = product.id;
+    const folder = at(s);
+    if (!products.has(folder)) products.set(folder, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted, roots));
+  }
+
+  const keyOf = productKeys(products.values());
+  const byRepo = new Map();
+  for (const s of parsed.sessions) {
+    const product = products.get(at(s));
+    if (!product) continue;
+    const key = keyOf(product.id);
     // Tool paths still contain the redacted folder name.
     const areaKey = !product.checkout && s.cwdRedacted ? repoKey(s.cwdRedacted) : product.label;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
         repo: product.label, root: product.root, inRepo: !product.id.startsWith("path:"),
+        labelTs: -Infinity, rootTs: -Infinity,
         cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
         delegation: 0, planning: 0, firstTs: null, lastTs: null, depTech: new Set(),
       });
     }
     const p = byRepo.get(key);
-    if (!p.root && product.root) p.root = product.root;
     for (const t of product.depTech ?? []) p.depTech.add(t);
     if (s.cwdRaw && !p.cwds.includes(s.cwdRaw)) p.cwds.push(s.cwdRaw);
     p.sessions++;
@@ -516,9 +550,12 @@ export function buildDigest(parsed) {
     // hand-built bundles and never counts as a distinct CLI (see toolCount).
     const src = s.source || "unknown";
     p.sources[src] = (p.sources[src] || 0) + 1;
+    let latest = ms(s.lastTs ?? s.firstTs);
+    if (!Number.isFinite(latest)) latest = -Infinity;
     for (const m of s.messages) {
       const t = ms(m.ts);
       if (Number.isFinite(t)) {
+        if (t > latest) latest = t;
         if (!p.firstTs || t < p.firstTs) p.firstTs = t;
         if (!p.lastTs || t > p.lastTs) p.lastTs = t;
         // Per-source activity span, to tell concurrent fan-out apart from a
@@ -543,6 +580,14 @@ export function buildDigest(parsed) {
         const wq = webQuery(u);
         if (wq) p.webQueries.push(wq);
       }
+    }
+    if (latest > p.labelTs || (latest === p.labelTs && product.label < p.repo)) {
+      p.repo = product.label;
+      p.labelTs = latest;
+    }
+    if (product.root && (latest > p.rootTs || (latest === p.rootTs && (!p.root || product.root < p.root)))) {
+      p.root = product.root;
+      p.rootTs = latest;
     }
   }
 
