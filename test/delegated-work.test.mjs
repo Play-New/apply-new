@@ -72,6 +72,23 @@ test("worktrees count against the main git root, temporary and unresolved runs o
   assert.doesNotMatch(JSON.stringify(parsed.headlessRuns), /private-|git commit|npm test/);
 });
 
+test("headless runs without tool calls count only toward headless totals", (t) => {
+  const f = fixture(t);
+  const cwd = f.repo("toy-kite");
+  const reply = (sessionId, block) => ({
+    sessionId, cwd, entrypoint: "sdk-cli", type: "assistant", timestamp: "2026-03-01T10:00:00Z",
+    message: { content: [block] },
+  });
+  const records = ["red", "blue", "green"].map((id) => reply(id, { type: "text", text: "Round" }));
+  records.push(reply("green", { type: "tool_use", name: "Read", input: { file_path: "kite.js" } }));
+  writeFileSync(join(f.root, "claude", "batch.jsonl"), records.map((r) => JSON.stringify(r)).join("\n"));
+  const parsed = f.read();
+  assert.equal(parsed.headless["claude-code"], 3);
+  assert.equal(parsed.headlessRuns.length, 3);
+  assert.equal(buildDigest(parsed).projects[0].delegated.runs, 1);
+  assert.equal(parsed.headlessRuns.filter((run) => run.product).length, 1);
+});
+
 test("a delegated-only product has no personal activity, even with missing dates and repeated edits", (t) => {
   const cwd = fixture(t).repo("toy-moon");
   const toolUses = [{ name: "Edit", path: "x" }, { name: "Write", path: "./x" }, { name: "Read", path: "y" },

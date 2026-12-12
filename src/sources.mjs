@@ -136,7 +136,7 @@ export function headlessRunsOf(sessions, files = []) {
     // Claude can put several runs in one file, while Codex can derive its id from a renamed file.
     if (ids.length) run.sha256 = source === "codex" ? ids[0]
       : createHash("sha256").update(JSON.stringify([s.sessionId, ids])).digest("hex");
-    if (isEphemeralSession(s)) return run;
+    if (isEphemeralSession(s) || !s.messages?.some((m) => m.toolUses?.length)) return run;
     const cwd = s.cwdRaw || s.cwdRedacted || "";
     if (!products.has(cwd)) products.set(cwd, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted));
     const product = products.get(cwd);
