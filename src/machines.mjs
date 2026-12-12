@@ -97,8 +97,10 @@ const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const folderKey = (s) => sha256(s.cwdRaw || s.cwdRedacted || "");
 
 // Without an origin, Git identifies a repository by its main checkout path.
+// An origin id stays as it is: it is the key that joins the same repository across machines.
 function exportProduct(product) {
-  return product.id.startsWith("git:") ? { ...product, id: `git:${sha256(product.id)}` } : product;
+  const id = product.id.startsWith("git:") ? `git:${sha256(product.id)}` : product.id;
+  return { ...product, id, label: redactText(product.label), checkout: redactText(product.checkout) };
 }
 
 function exportSession(session) {
