@@ -146,8 +146,8 @@ test("submit rebuilds optional sub-agent counts per source and in total, and Mar
   assert.deepEqual(p.sources.map((s) => [s.source, s.sessions, s.subagentSessions]), [["codex", 1, 2], ["claude-code", 0, 1]]);
   for (const key of ["aiRelationship", "intensity", "trajectory", "agenticLiteracy"]) assert.deepEqual(p[key], clean[key]);
   const md = renderMarkdown(p);
-  assert.match(md, /codex .*2 sub-agent sessions set aside/);
-  assert.match(md, /claude-code .*1 sub-agent session set aside/);
+  assert.match(md, /\| codex \| structural \| 1 \| 1 \| 0 \| — \| 2 \|/);
+  assert.match(md, /\| claude-code \| full \| 0 \| 0 \| 0 \| — \| 1 \|/);
   assert.match(md, /3 sub-agent sessions set aside in total/);
   const payload = buildPayload(p);
   assert.deepEqual(payload.sources, p.sources);

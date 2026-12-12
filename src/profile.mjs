@@ -344,199 +344,111 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 
 // --- render -------------------------------------------------------------------
 
-export const subagentDisclosure = (n) => `${n} sub-agent session${n === 1 ? "" : "s"} set aside`;
+const counted = (n, noun, plural = noun + "s") => `${n} ${n === 1 ? noun : plural}`;
 
-function sessionDisclosure(read, attributed, skipped) {
-  const count = `${read} session${read === 1 ? "" : "s"} read`;
-  if (!skipped) return count;
-  const reason = skipped.total ? ` (${skipped.temporaryFolder} in temporary folders)` : "";
-  return `${count}, ${attributed} attributed to products, ${skipped.total} unattributed${reason}`;
+export const subagentDisclosure = (n) => `${counted(n, "sub-agent session")} set aside`;
+
+function keyNumbers(p, L) {
+  const u = p.agenticLiteracy?.uses;
+  const g = p.connectedTools?.github;
+  L.push("\n## Key numbers\n", "| Activity | Count |", "| --- | ---: |",
+    `| Sessions attributed to products | ${p.volume.sessions} |`,
+    `| Products | ${p.volume.products} |`,
+    `| Instructions | ${p.volume.instructions} |`);
+  if (u) L.push(`| Sub-agent delegations | ${u.subagentDelegations} |`);
+  if (u?.headlessRuns) L.push(`| Headless runs | ${u.headlessRuns.runs} |`);
+  if (g) L.push(`| GitHub PRs opened | ${g.opened} |`, `| GitHub commits authored | ${g.commits} |`);
 }
 
-const land = (l) =>
-  `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`;
+function connectedTools(tools, L) {
+  L.push("\n### Connected tools\n", "| Source | Tool or activity | Count | Details |", "| --- | --- | ---: | --- |");
+  const g = tools.github;
+  if (g) {
+    L.push(`| GitHub | PRs opened | ${g.opened} | ${g.merged} of these merged in the same window |`);
+    L.push(`| GitHub | PRs reviewed | ${g.reviewed} | Created in the window, reviewed at any time |`);
+    L.push(`| GitHub | Commits authored | ${g.commits} | ${g.agentCoauthored} matching an agent co-author phrase |`);
+  }
+  for (const [name, n] of Object.entries(tools.cli ?? {}).sort(([a, x], [b, y]) => y - x || a.localeCompare(b))) {
+    L.push(`| CLI | ${name} | ${counted(n, "call")} | — |`);
+  }
+  for (const [server, row] of Object.entries(tools.mcp)) {
+    L.push(`| MCP | ${server} | ${counted(row.calls, "call")} | ${counted(row.reads, "read")} · ${counted(row.writes, "write")} |`);
+  }
+  L.push(`| MCP | Custom servers | ${counted(tools.customCalls, "call")} | — |`);
+}
 
-// The part of the report Play New reads first: how the person uses coding
-// agents, before anything about their projects.
-function agentUsage(p, L, basis) {
+function agentUsage(p, L) {
   const a = p.agenticLiteracy;
   const r = p.aiRelationship;
-  const tools = p.connectedTools;
-  if (!a && !r && !tools) return;
-  const sum = (k) => (p.projects ?? []).reduce((n, x) => n + (Number(x.metrics?.orchestration?.[k]) || 0), 0);
-  L.push(`\n## How they use coding agents`);
-  if (basis && (a || tools)) L.push(`Agent activity and MCP calls draw on ${basis}.`);
+  if (!a && !r && !p.connectedTools) return;
+  L.push("\n## How they use coding agents");
   if (a) {
-    const u = a.uses;
-    L.push(`\n### Primitives`);
-    L.push(`- Plans first (plan mode): ${a.designs.plansFirst} · task tracking: ${a.designs.subtaskTracking + u.taskTrackingEvents} · clarifying questions: ${a.designs.clarifies}`);
-    L.push(`- Built-in slash commands: ${u.builtinSlashInvocations}`);
-    L.push(`- MCP: ${u.publicMcp.servers} public servers (${u.publicMcp.calls} calls) · ${u.customMcp.servers} custom servers, ${u.customMcp.tools} tools (${u.customMcp.calls} calls)`);
-    L.push(`\n### Customization`);
-    L.push(`- Custom skills and commands used: ${u.customSkillsCommands.distinct} distinct, ${u.customSkillsCommands.invocations} invocations${u.skillInvocations != null ? ` · skills invoked by the agent: ${u.skillInvocations}` : ""}`);
-    L.push(`- Authored: ${a.builds.skillsAuthored} skills · ${a.builds.commandsAuthored} commands · ${a.builds.agentsAuthored} agents · ${a.builds.hooksEdited} hook files · ${a.builds.projectMemoryFiles} memory files (CLAUDE.md, AGENTS.md)`);
-    L.push(`\n### Orchestration`);
-    L.push(`- Sub-agent delegations: ${u.subagentDelegations}${u.agentMessages != null ? ` · agent messages: ${u.agentMessages} · background tasks: ${u.backgroundTasks} · workflows: ${u.workflows}` : ""}`);
-    if (u.headlessRuns) L.push(`- Headless agent runs: ${u.headlessRuns.runs} from ${u.headlessRuns.folders} folders · up to ${u.headlessRuns.peakParallel} at once`);
-    L.push(`- Agents launched from the shell (representative projects): ${sum("dispatchCommands")}`);
     if (a.narrative) L.push(`\n${a.narrative}`);
+    const { uses: u, builds: b, designs: d } = a;
+    const h = u.headlessRuns;
+    const dispatches = p.projects.reduce((n, x) => n + (Number(x.metrics?.orchestration?.dispatchCommands) || 0), 0);
+    L.push("\n### Orchestration\n");
+    L.push(`- Sub-agent delegations: ${u.subagentDelegations}${u.agentMessages != null ? ` · agent messages: ${u.agentMessages} · background tasks: ${u.backgroundTasks} · workflows: ${u.workflows}` : ""}`);
+    if (h) L.push(`- Headless agent runs: ${h.runs} from ${counted(h.folders, "folder")} · up to ${h.peakParallel} at once`);
+    L.push(`- Agent dispatch commands in representative projects: ${dispatches}`);
+
+    L.push("\n### Primitives\n");
+    L.push(`- Plans first (plan mode): ${d.plansFirst} · task tracking: ${d.subtaskTracking + u.taskTrackingEvents} · clarifying questions: ${d.clarifies}`);
+    L.push(`- Built-in slash commands: ${u.builtinSlashInvocations}`);
+    L.push(`- Public MCP: ${counted(u.publicMcp.servers, "server")} · ${counted(u.publicMcp.calls, "call")}`);
+    L.push(`- Custom MCP: ${counted(u.customMcp.servers, "server")} · ${counted(u.customMcp.tools, "tool")} · ${counted(u.customMcp.calls, "call")}`);
+
+    L.push("\n### Customization\n");
+    L.push(`- Custom skills and commands used: ${u.customSkillsCommands.distinct} distinct, ${counted(u.customSkillsCommands.invocations, "invocation")}${u.skillInvocations != null ? ` · skills invoked by the agent: ${u.skillInvocations}` : ""}`);
+    L.push(`- Authored: ${counted(b.skillsAuthored, "skill")} · ${counted(b.commandsAuthored, "command")} · ${counted(b.agentsAuthored, "agent")}`);
+    L.push(`- Edited: ${counted(b.hooksEdited, "hook file")} · ${counted(b.projectMemoryFiles, "memory file")} (CLAUDE.md, AGENTS.md)`);
   }
-  if (tools) {
-    L.push(`\n### Connected tools`);
-    const g = tools.github;
-    if (g) {
-      L.push(`- GitHub PRs created in the window · ${g.opened} opened by the candidate, ${g.merged} of those merged in the window · ${g.reviewed} reviewed by the candidate (review date unknown)`);
-      L.push(`- GitHub commits authored · ${g.commits} total · ${g.agentCoauthored} matching an agent co-author phrase`);
-    }
-    for (const [server, row] of Object.entries(tools.mcp)) {
-      L.push(`- MCP ${server} · ${row.calls} calls · ${row.reads} reads · ${row.writes} writes`);
-    }
-    L.push(`- Custom MCP servers · ${tools.customCalls} calls`);
-    for (const [name, n] of Object.entries(tools.cli ?? {})) {
-      L.push(`- CLI ${name} · ${n} call${n === 1 ? "" : "s"}`);
-    }
-  }
+  if (p.connectedTools) connectedTools(p.connectedTools, L);
   if (r) {
-    L.push(`\n### Prompting`);
-    if (basis) L.push(`Prompt analysis covers ${basis}.`);
-    L.push(`${r.directing}% directing · ${r.coThinking}% co-thinking · ${r.mode}`);
-    if (r.narrative) L.push(r.narrative);
+    L.push("\n### Prompting");
+    if (r.narrative) L.push(`\n${r.narrative}`);
+    L.push(`\n${r.directing}% directing · ${r.coThinking}% co-thinking · ${r.mode}`);
   }
 }
 
-function logConsistency(authenticity, L) {
-  const checks = logChecks(authenticity);
-  if (!checks.length) {
-    L.push("Log consistency · Check details unavailable.");
-    return;
-  }
-  const label = ({ id, status }) => {
-    const name = LOG_CHECKS.get(id);
-    return status === "flag" ? `**${name} (flagged)**` : name;
-  };
-  L.push("\n**Log consistency** · These checks cannot prove authenticity.");
-  const file = checks.find((c) => c.id === "malformed_lines");
-  if (file) L.push(`- All sources · checked for ${label(file)}.`);
-  const sessions = checks.filter((c) => c.id !== "malformed_lines");
-  if (sessions.length) L.push(`- Full-capture sessions only · checked for ${sessions.map(label).join(", ")}.`);
-  else if (authenticity.score == null) L.push("- Log consistency screen: n/a for session checks (no full-capture sessions).");
-  if (!checks.some((c) => c.status === "flag")) L.push("- No anomalies flagged.");
-  L.push("");
-}
+const typeLabel = (type) => type.replaceAll("-", " ").replace(/^ai /, "AI ");
+const span = (pr) => `${pr.span.from ?? "n/a"}→${pr.span.to ?? "n/a"} · ${counted(pr.sessions, "session")}`;
+const repoTag = (pr, shareable) => !shareable && pr.repoLabel ? ` _(${pr.repoLabel})_` : "";
 
-export function renderMarkdown(p, { shareable = false } = {}) {
-  const L = [];
-  const basis = !p.volume.unattributed?.total ? null
-    : p.volume.sessionsRead === 1 ? "the one session read" : `all ${p.volume.sessionsRead} sessions read`;
-  const c = p.contact || {};
-  L.push(`# Agentic profile${c.name ? ` — ${c.name}` : ""}`);
-  const meta = (shareable ? [c.status] : [c.email, c.city, c.status]).filter(Boolean).join(" · ");
-  if (meta) L.push(meta);
-  L.push(
-    `${basis ? "Product window" : "Window"}: ${p.window.from ?? "n/a"} → ${p.window.to ?? "n/a"} · ${p.volume.sessions} sessions · ${p.volume.instructions} instructions · ${p.volume.products} products`,
-  );
-  logConsistency(p.authenticity, L);
-  if (p.sources?.length) {
-    const src = p.sources
-      .map((s) => [
-        `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${sessionDisclosure(s.sessions, s.attributed, s.unattributed)}`,
-        s.headless && `${s.headless} headless runs set aside`,
-        s.subagentSessions && subagentDisclosure(s.subagentSessions),
-      ].filter(Boolean).join(", "))
-      .join(" · ");
-    L.push(`Sources: ${src}`);
-    if (p.volume.unattributed) L.push(`Overall, ${sessionDisclosure(p.volume.sessionsRead, p.volume.sessions, p.volume.unattributed)}.`);
-    if (p.volume.subagentSessions) L.push(`${subagentDisclosure(p.volume.subagentSessions)} in total.`);
-    L.push(`Window and counts are lower bounds: logs rotate and old sessions are pruned.`);
-    L.push(p.volume.machines > 1
-      ? `Machines read: ${p.volume.machines}.`
-      : `Machines read: 1. Work done on other machines is not in this profile.`);
-  }
-  if (p.summary) L.push(`\n${p.summary}`);
-  agentUsage(p, L, basis);
-
-  if (p.domains?.length) {
-    L.push(`\n## Domains`);
-    for (const d of p.domains) {
-      const note = d.note ? ` — ${d.note}` : "";
-      const counts = shareable ? "" : ` · ${d.products} products · ${d.sessions} sessions`;
-      L.push(`- **${d.label}**${counts}${note}`);
-    }
-  }
-
-  L.push(`\n## Representative projects`);
+function representativeProjects(p, L, shareable) {
+  L.push("\n## Representative projects");
   for (const pr of p.projects) {
-    const headTail = !shareable && pr.repoLabel ? ` _(${pr.id} — ${pr.repoLabel})_` : ` _(${pr.id})_`;
-    L.push(`\n### ${pr.domain || "(domain)"}  ·  ${pr.type.join(" · ")}${headTail}`);
-    L.push(`${pr.span.from ?? "n/a"}→${pr.span.to ?? "n/a"} · ${pr.sessions} sessions · ${land(pr.landing)}`);
-    if (pr.tech.length) L.push(`stack: ${pr.tech.join(", ")}`);
-    // The orchestration data candidate.json submits, on the human review
-    // surface too. Rendered only when it says something (multi-tool, dispatch
-    // or delegation counts) — a single-tool zero line is noise, and the exact
-    // payload stays inspectable via submit --dry-run.
+    L.push(`\n### Project ${pr.id.replace(/^p/, "")} · ${pr.type.map(typeLabel).join(", ")}`);
+    if (pr.domain) L.push(`\n${pr.domain}`);
+    L.push(`\n- ${span(pr)}${repoTag(pr, shareable)}`);
+    const l = pr.landing;
+    L.push(`- Landing: ${counted(l.commits, "commit")} · ${counted(l.reverts, "revert")} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`);
     const o = pr.metrics?.orchestration;
     if (o && (o.toolCount >= 2 || o.dispatchCommands > 0 || o.delegation > 0)) {
       const bits = [];
       const tools = Object.entries(o.tools ?? {}).map(([k, v]) => `${k} ${v}`).join(" + ");
       if (o.toolCount >= 2 && tools) {
-        bits.push(`sessions by tool: ${tools}${o.toolOverlap === false ? " (different periods)" : ""}`);
+        bits.push(`sessions by tool (${tools})${o.toolOverlap === false ? " (different periods)" : ""}`);
       }
-      if (o.dispatchCommands > 0) bits.push(`${o.dispatchCommands} agent dispatches`);
-      if (o.delegation > 0) bits.push(`${o.delegation} sub-agent delegations`);
-      L.push(`orchestration: ${bits.join(" · ")}`);
+      if (o.dispatchCommands > 0) bits.push(counted(o.dispatchCommands, "agent dispatch", "agent dispatches"));
+      if (o.delegation > 0) bits.push(counted(o.delegation, "sub-agent delegation"));
+      L.push(`- Project orchestration: ${bits.join(" · ")}`);
     }
-    if (pr.did) L.push(pr.did);
-    if (pr.whyRepresentative) L.push(`_why representative:_ ${pr.whyRepresentative}`);
-    L.push(`artifact: ${pr.artifact ? pr.artifact.label : "— (none attached)"}`);
+    if (pr.tech.length) L.push(`- Project stack: ${pr.tech.join(", ")}`);
+    if (pr.did) L.push(`\n${pr.did}`);
+    if (pr.whyRepresentative) L.push(`\n_Why representative:_ ${pr.whyRepresentative}`);
+    L.push(pr.artifact ? `\nAttached artifact: ${pr.artifact.label}` : "\n_No artifact attached._");
   }
-
   if (p.otherProjects.length) {
-    L.push(`\n## Other projects (inventory)`);
-    for (const o of p.otherProjects) {
-      const tag = !shareable && o.repoLabel ? ` _(${o.repoLabel})_` : "";
-      L.push(`- ${o.type.join(" · ")} · ${o.span.from ?? "n/a"}→${o.span.to ?? "n/a"} · ${o.sessions} sess${tag}`);
-    }
+    const types = new Set(p.otherProjects.map(primary));
+    L.push(`\n**Other products by primary type** · ${[...types].map(typeLabel).join(", ")}. See the [full inventory](#other-projects-inventory).`);
   }
+}
 
-  L.push(`\n## Cognitive profile`);
-  if (basis) L.push(`Prompt length draws on ${basis}. Other tags use attributed sessions.`);
-  if (p.cognitive.tags.length) L.push(`tags: ${p.cognitive.tags.join(" · ")}`);
-  if (p.cognitive.narrative) L.push(p.cognitive.narrative);
-
-
-
-  if (p.intensity) {
-    const i = p.intensity;
-    L.push(`\n## Practice intensity`);
-    if (basis) L.push(`Activity uses timestamps from ${basis}.`);
-    const tzNote = i.timezone && i.timezone !== "UTC" ? ` (days counted in ${i.timezone})` : "";
-    L.push(`- Active days: ${i.activeDays} / ${i.observedDays} (${Math.round(i.activeDaysRatio * 100)}%)${tzNote}`);
-    L.push(`- Median sessions per active day: ${i.medianSessionsPerActiveDay}`);
-    L.push(`- Median session depth: ${i.medianSessionToolCalls} tool calls`);
-    L.push(`- Longest streak: ${i.longestStreak} consecutive days`);
-    L.push(`- Peak day: ${i.peakDayToolCalls} tool calls`);
-    L.push(`Cadence: ${i.cadence} · ${i.sessionShape}`);
-    if (i.narrative) L.push(`\n${i.narrative}`);
-  }
-
-  if (p.distribution) {
-    const d = p.distribution;
-    L.push(`\n## Work distribution`);
-    L.push(`- Sessions per product: median ${d.medianSessionsPerProduct} · mean ${d.meanSessionsPerProduct}`);
-    L.push(`- Top 3 products: ${Math.round(d.top3Share * 100)}% of attributed sessions`);
-    L.push(`- Multi-month products: ${d.multiMonthProducts} / ${d.products} (${Math.round(d.multiMonthShare * 100)}%)`);
-    L.push(`Shape: ${d.shape}`);
-    if (d.narrative) L.push(`\n${d.narrative}`);
-  }
-
-
-
-  // Trajectory: what changed strategically over the window. Numbers first, then
-  // the LLM narrative, then the principles the candidate codified for themselves.
+function activity(p, L, shareable) {
   if (p.trajectory) {
     L.push(`\n## Trajectory`);
-    if (basis) L.push(`Changes over time draw on ${basis}.`);
-    if (p.trajectory.narrative) L.push(p.trajectory.narrative);
+    if (p.trajectory.narrative) L.push(`\n${p.trajectory.narrative}`);
 
     if (p.trajectory.shifts && p.trajectory.shifts.deltas) {
       L.push(`\nBehavioral shifts (early → late half${p.trajectory.shifts.midpoint ? `, split at ${p.trajectory.shifts.midpoint}` : ""}):`);
@@ -566,17 +478,138 @@ export function renderMarkdown(p, { shareable = false } = {}) {
     }
   }
 
-  if (p.stackAdopted?.length) {
-    L.push(`\n## Stack adopted`);
-    L.push(p.stackAdopted.join(", "));
-    // Disclosed boundaries — detection reads package.json + touched files, never
-    // .env: (1) deps reflect the repo as it stands now, not at session time;
-    // (2) npm manifests only — no pyproject/requirements; (3) deps are absent if
-    // the project folder no longer exists; (4) REST-only services (an API key,
-    // no package) are not auto-detected.
-    L.push(`_Stack as currently declared in the repo: from package.json dependencies (npm manifests only) and the files touched. Dependencies are unavailable if the project folder no longer exists, and services used only over REST (no package) are not auto-detected._`);
+  if (p.intensity) {
+    const i = p.intensity;
+    L.push("\n## Practice intensity");
+    if (i.narrative) L.push(`\n${i.narrative}`);
+    const tzNote = i.timezone && i.timezone !== "UTC" ? ` (days counted in ${i.timezone})` : "";
+    L.push(`\n- Active days: ${i.activeDays} / ${i.observedDays} (${Math.round(i.activeDaysRatio * 100)}%)${tzNote}`);
+    L.push(`- Median sessions per active day: ${i.medianSessionsPerActiveDay}`);
+    L.push(`- Median session depth: ${counted(i.medianSessionToolCalls, "tool call")}`);
+    L.push(`- Longest streak: ${counted(i.longestStreak, "day")}`);
+    L.push(`- Peak day: ${counted(i.peakDayToolCalls, "tool call")}`);
+    L.push(`- Cadence: ${i.cadence} · ${i.sessionShape}`);
   }
 
+  if (p.distribution) {
+    const d = p.distribution;
+    L.push("\n## Work distribution");
+    if (d.narrative) L.push(`\n${d.narrative}`);
+    L.push(`\n- Sessions per product: median ${d.medianSessionsPerProduct} · mean ${d.meanSessionsPerProduct}`);
+    L.push(`- Top 3 products: ${Math.round(d.top3Share * 100)}% of attributed sessions`);
+    L.push(`- Multi-month products: ${d.multiMonthProducts} / ${d.products} (${Math.round(d.multiMonthShare * 100)}%)`);
+    L.push(`- Shape: ${d.shape}`);
+  }
+
+  if (p.domains?.length) {
+    L.push(p.distribution ? "\n### Domains" : "\n## Domains");
+    for (const d of p.domains) {
+      const note = d.note ? ` — ${d.note}` : "";
+      const counts = shareable ? "" : ` · ${counted(d.products, "product")} · ${counted(d.sessions, "session")}`;
+      L.push(`- **${d.label}**${counts}${note}`);
+    }
+  }
+
+  L.push("\n## Cognitive profile");
+  if (p.cognitive.narrative) L.push(`\n${p.cognitive.narrative}`);
+  if (p.cognitive.tags.length) L.push(`\nTags: ${p.cognitive.tags.join(" · ")}`);
+}
+
+const STACK_GROUPS = {
+  "Languages": ["Python", "Ruby", "Go", "Rust", "Java", "Kotlin", "Swift", "PHP", "SQL", "Shell", "TypeScript", "JavaScript", "MDX", "Protobuf"],
+  "Frameworks and libraries": [
+    "Vue", "Svelte", "FastAPI", "Next.js/React", "NextAuth", "Anthropic SDK", "Tailwind", "shadcn/ui", "Radix UI",
+    "Framer Motion", "Recharts", "TipTap (rich text)", "React-PDF", "Puppeteer (PDF)", "docx/mammoth",
+    "React Hook Form", "Zod", "Prisma", "Drizzle",
+  ],
+  "Infrastructure and tooling": [
+    "Terraform", "pytest", "Cloudflare", "Vite", "Supabase", "Postgres", "Supabase/Postgres", "Firebase/Firestore",
+    "Inngest (event-driven jobs)", "Strapi (headless CMS)", "Cloudinary", "Stripe", "Resend (email)",
+    "PostHog (analytics)", "OpenAI", "Google Gemini", "ElevenLabs", "Vercel", "Vitest", "Playwright (E2E)", "Turborepo (monorepo)",
+  ],
+};
+
+function stack(labels, L) {
+  if (!labels?.length) return;
+  L.push("\n## Stack adopted\n");
+  const remaining = new Set(labels);
+  for (const [group, names] of Object.entries(STACK_GROUPS)) {
+    const items = labels.filter((label) => names.includes(label));
+    if (items.length) L.push(`- **${group}** · ${items.join(", ")}`);
+    for (const item of items) remaining.delete(item);
+  }
+  if (remaining.size) L.push(`- **Other** · ${[...remaining].join(", ")}`);
+  L.push("\n_The stack reflects files touched and current package.json dependencies. Missing folders, non-npm manifests and services used only over REST can leave gaps._");
+}
+
+function logConsistency(authenticity, L) {
+  L.push("\n### Log consistency\n");
+  const checks = logChecks(authenticity);
+  if (!checks.length) {
+    L.push("Check details unavailable.");
+    return;
+  }
+  const label = ({ id, status }) => {
+    const name = LOG_CHECKS.get(id);
+    return status === "flag" ? `**${name} (flagged)**` : name;
+  };
+  L.push("A flagged check points to a gap or inconsistency in the logs, so some activity may be missing or out of order. These checks cannot prove authenticity.\n");
+  const file = checks.find((c) => c.id === "malformed_lines");
+  if (file) L.push(`- All sources · checked for ${label(file)}.`);
+  const sessions = checks.filter((c) => c.id !== "malformed_lines");
+  if (sessions.length) L.push(`- Full-capture sessions only · checked for ${sessions.map(label).join(", ")}.`);
+  else if (authenticity.score == null) L.push("- Log consistency screen: n/a for session checks (no full-capture sessions).");
+  if (!checks.some((c) => c.status === "flag")) L.push("- No anomalies flagged.");
+}
+
+function appendix(p, L, shareable) {
+  L.push("\n## How this was measured");
+  const v = p.volume;
+  if (p.sources?.length) {
+    L.push("\n### Sources\n",
+      "| Source | Capture | Sessions read | Attributed | Unattributed | Headless set aside | Sub-agent set aside |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: |");
+    for (const s of p.sources) {
+      const source = s.backend ? `${s.source} (${s.backend})` : s.source;
+      L.push(`| ${source} | ${s.captureLevel} | ${s.sessions} | ${s.attributed ?? "—"} | ${s.unattributed?.total ?? "—"} | ${s.headless ?? "—"} | ${s.subagentSessions ?? "—"} |`);
+    }
+    if (v.unattributed) {
+      const reason = v.unattributed.total ? ` (${v.unattributed.temporaryFolder} in temporary folders)` : "";
+      L.push(`\nOverall, ${counted(v.sessionsRead, "session")} read, ${v.sessions} attributed to products, ${v.unattributed.total} unattributed${reason}.`);
+    }
+    if (v.subagentSessions) L.push(`\n${subagentDisclosure(v.subagentSessions)} in total.`);
+    if (v.sessionsRead) {
+      const basis = v.sessionsRead === 1 ? "the one session read" : `all ${v.sessionsRead} sessions read`;
+      L.push(`\nAgent activity, CLI and MCP calls, prompting, practice intensity, trajectory and prompt length use ${basis}. Projects, work distribution and other cognitive tags use attributed sessions.`);
+    }
+  }
+  logConsistency(p.authenticity, L);
+  if (p.sources?.length) {
+    L.push("\nWindow and counts are lower bounds: logs rotate and old sessions are pruned.");
+    if ((v.machines ?? 1) === 1) L.push("Work done on other machines is not in this profile.");
+  }
+  if (p.otherProjects.length) {
+    L.push("\n### Other projects (inventory)\n");
+    for (const o of p.otherProjects) {
+      L.push(`- ${o.type.join(" · ")} · ${span(o)}${repoTag(o, shareable)}`);
+    }
+  }
+}
+
+export function renderMarkdown(p, { shareable = false } = {}) {
+  const c = p.contact || {};
+  const L = [`# Agentic profile${c.name ? ` — ${c.name}` : ""}`];
+  const meta = (shareable ? [c.status] : [c.status, c.email, c.city]).filter(Boolean).join(" · ");
+  if (meta) L.push(meta);
+  const windowLabel = p.volume.unattributed?.total ? "Product window" : "Window";
+  L.push(`\n${windowLabel}: ${p.window.from ?? "n/a"} → ${p.window.to ?? "n/a"} · Machines read: ${p.volume.machines ?? 1}.`);
+  if (p.summary) L.push(`\n${p.summary}`);
+  keyNumbers(p, L);
+  agentUsage(p, L);
+  representativeProjects(p, L, shareable);
+  activity(p, L, shareable);
+  stack(p.stackAdopted, L);
+  appendix(p, L, shareable);
   return L.join("\n") + "\n";
 }
 

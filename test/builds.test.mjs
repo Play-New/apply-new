@@ -120,7 +120,7 @@ test("the rendered BUILDS block names both project memory files", () => {
     builds: { skillsAuthored: 0, commandsAuthored: 0, agentsAuthored: 0, hooksEdited: 0, projectMemoryFiles: 1 },
     designs: { plansFirst: 0, subtaskTracking: 0, clarifies: 0 },
   };
-  assert.match(renderMarkdown(p), /1 memory files \(CLAUDE\.md, AGENTS\.md\)/);
+  assert.match(renderMarkdown(p), /1 memory file \(CLAUDE\.md, AGENTS\.md\)/);
 });
 
 test("codex: a patch result with no status counts only when it reports success", () => {
