@@ -135,6 +135,7 @@ function collectSupportPool(profile) {
 
   // Top-level volume + window + authenticity
   addNumber(profile?.volume?.sessions);
+  addNumber(profile?.volume?.subagentSessions);
   addNumber(profile?.volume?.products);
   addNumber(profile?.volume?.instructions);
   addNumber(profile?.authenticity?.score);
@@ -142,6 +143,7 @@ function collectSupportPool(profile) {
   for (const s of profile?.sources ?? []) {
     addNumber(s.sessions);
     addNumber(s.headless);
+    addNumber(s.subagentSessions);
   }
   addText(profile?.window?.from);
   addText(profile?.window?.to);

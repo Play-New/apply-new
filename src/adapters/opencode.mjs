@@ -139,6 +139,7 @@ function baseSession(info) {
     source: "opencode",
     sessionId: info.id,
     parentId: info.parentID || null,
+    subagent: !!info.parentID,
     projectLabel: cwdRaw ? `project-${shortHash(cwdRaw)}` : "project-unknown",
     cwdRedacted: toPosix(redactText(cwdRaw)),
     cwdRaw, // local-only; never sent in the bundle
@@ -175,7 +176,7 @@ function ingestMessage(session, m, parts, acc) {
   acc.redactionHits += countRedactions(text);
   const textRedacted = redactText(text);
   acc.redactedChars += text.length - textRedacted.length;
-  if (isCompaction && textRedacted.length > 200) acc.compactionSummaries.push(textRedacted.slice(0, 3000));
+  if (!session.subagent && isCompaction && textRedacted.length > 200) acc.compactionSummaries.push(textRedacted.slice(0, 3000));
   if (m.id) session.chain.push({ uuid: m.id, parentUuid: m.parentID ?? null, ts });
 
   session.messages.push({
@@ -202,17 +203,8 @@ function ingestMessage(session, m, parts, acc) {
 }
 
 // ── Within-opencode subagent rollup ────────────────────────────────────────
-// opencode spawns subagents (the `task` tool) as CHILD sessions linked by
-// parentID. Left alone they cluster as their own tiny "products", scattering
-// the orchestration. Re-point each child to its root ancestor's working dir so
-// the subagent work is attributed to the product that launched it. The
-// delegation COUNT is already carried by the parent's mapped `Task` calls.
-//
-// Re-point ALL THREE project-identity fields together, not just cwdRedacted:
-// digest clusters by cwdRedacted (repoKey) but fingerprint counts distinct
-// projectLabel (= shortHash(cwdRaw)). If only cwdRedacted moves, the child
-// folds into the parent product for the digest yet stays a separate project
-// for the fingerprint — the two then disagree on the product count.
+// Keep the raw adapter's project grouping and orphan stats for direct callers.
+// readAllSources sets every marked child aside before building the profile.
 function applyRollup(sessions, byId) {
   const ancestor = (s, seen = new Set()) => {
     if (!s.parentId || seen.has(s.sessionId)) return s;
@@ -225,11 +217,7 @@ function applyRollup(sessions, byId) {
   for (const s of sessions) {
     if (!s.parentId) continue;
     const anc = ancestor(s);
-    // Parent absent from the read set (a pruned/partial JSON cache can hold a
-    // subagent child without its root): ancestor() returns the child itself, so
-    // it can't roll up and stands as its own spurious "product", inflating the
-    // count. We can't attribute it without the parent, so disclose it in stats
-    // rather than let the over-count be silent.
+    // A partial cache can retain a child after the parent has been pruned.
     if (anc === s) { orphaned++; continue; }
     if (anc.cwdRedacted && anc.cwdRedacted !== s.cwdRedacted) {
       s.cwdRedacted = anc.cwdRedacted;
@@ -312,7 +300,8 @@ export function readOpencodeDb(dbPath = defaultOpencodeDb()) {
         ingestMessage(session, m, parts, acc);
       }
 
-      files.push({ relPath: `opencode-db/session/${info.id}`, sha256: h.digest("hex"), bytes, lines: records, malformed });
+      session.files = [`opencode-db/session/${info.id}`];
+      files.push({ relPath: session.files[0], sha256: h.digest("hex"), bytes, lines: records, malformed });
       byId.set(session.sessionId, session);
       sessions.push(session);
     }
@@ -390,7 +379,8 @@ export function readOpencodeJson(root = defaultOpencodeRoot()) {
     for (const { m, parts } of msgs) ingestMessage(session, m, parts, acc);
 
     const buf = Buffer.concat(chunks);
-    files.push({ relPath: `opencode/session/${info.id}`, sha256: sha256(buf), bytes: buf.length, lines: records, malformed });
+    session.files = [`opencode/session/${info.id}`];
+    files.push({ relPath: session.files[0], sha256: sha256(buf), bytes: buf.length, lines: records, malformed });
     byId.set(session.sessionId, session);
     sessions.push(session);
   }

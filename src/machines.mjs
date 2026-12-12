@@ -139,6 +139,7 @@ export function mergeMachines(local, remotes) {
   const headlessRuns = [...(local.headlessRuns ?? [])];
   const runs = new Set(headlessRuns.map(runKey));
   const headless = { ...(local.headless ?? {}) };
+  const subagentIds = { ...(local.subagentIds ?? {}) };
   const redaction = { hits: local.redaction?.hits ?? 0, charsRemoved: local.redaction?.charsRemoved ?? 0 };
   const compactionSummaries = [...(local.compactionSummaries ?? [])];
   const backends = { ...(local.backends ?? {}) };
@@ -161,6 +162,9 @@ export function mergeMachines(local, remotes) {
       headlessRuns.push(run);
       headless[run.source] = (headless[run.source] ?? 0) + 1;
     }
+    for (const [source, ids] of Object.entries(r.subagentIds ?? {})) {
+      subagentIds[source] = [...new Set([...(subagentIds[source] ?? []), ...ids])];
+    }
     redaction.hits += r.redaction?.hits ?? 0;
     redaction.charsRemoved += r.redaction?.charsRemoved ?? 0;
     compactionSummaries.push(...(r.compactionSummaries ?? []));
@@ -168,7 +172,7 @@ export function mergeMachines(local, remotes) {
   });
   headlessRuns.sort((a, b) => `${a.from}|${a.folder}`.localeCompare(`${b.from}|${b.folder}`));
   const source = [...new Set([local, ...remotes].flatMap((p) => String(p.source ?? "").split("+")).filter(Boolean))].join("+");
-  return { ...local, source, sessions, files, headless, headlessRuns, redaction, compactionSummaries, backends, machines: 1 + remotes.length };
+  return { ...local, source, sessions, files, headless, headlessRuns, subagentIds, redaction, compactionSummaries, backends, machines: 1 + remotes.length };
 }
 
 // Read one machine. A failure to connect (ssh exits 255) is retried with

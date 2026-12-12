@@ -113,13 +113,16 @@ export function readClaudeCode(root) {
   // session's first reply.
   const awaitingSummary = new Set();
 
-  function ingest(r, file) {
-    const sid = r.sessionId;
-    if (!sid) return;
+  function ingest(r, file, fileAgent) {
+    if (!r?.sessionId) return;
+    // A sidechain can reuse the parent's session id, even in the same file.
+    const subagent = !!fileAgent || r.isSidechain === true;
+    const sid = JSON.stringify(subagent ? [r.sessionId, fileAgent || r.agentId || null] : [r.sessionId]);
     if (!sessions.has(sid)) {
       sessions.set(sid, {
         source: "claude-code",
-        sessionId: sid,
+        sessionId: subagent ? sid : r.sessionId,
+        subagent,
         projectLabel: r.cwd ? `project-${shortHash(r.cwd)}` : "project-unknown",
         cwdRedacted: toPosix(redactText(r.cwd || "")),
         cwdRaw: r.cwd || "", // local-only, for repo enrichment; never sent in the bundle
@@ -128,7 +131,7 @@ export function readClaudeCode(root) {
         // "cli" is a person at a terminal; "sdk-*" is a run started by code
         // (the Agent SDK or `claude -p`). Older logs carry no entrypoint.
         headless: false,
-        files: new Set(), // which log files hold this session, so headless-only files can be set aside
+        files: new Set(),
         cliVersions: new Set(),
         models: new Set(),
         messages: [],
@@ -139,6 +142,7 @@ export function readClaudeCode(root) {
     }
     const s = sessions.get(sid);
     s.files.add(file);
+    if (subagent) return;
     if (r.version) s.cliVersions.add(r.version);
     if (typeof r.entrypoint === "string" && r.entrypoint.startsWith("sdk-")) s.headless = true;
     if (r.timestamp) {
@@ -164,9 +168,7 @@ export function readClaudeCode(root) {
       // Slash commands are read before the wrappers go: the literacy lens
       // counts them from this field.
       const slashCommands = r.type === "user" ? [...rawText.matchAll(SLASH_RE)].map((x) => x[1]) : [];
-      // A sidechain record is a subagent's transcript: its "user" turn is the
-      // parent agent's prompt, not the person's.
-      const text = r.type === "user" ? humanText(rawText, r.isMeta === true || r.isSidechain === true) : rawText;
+      const text = r.type === "user" ? humanText(rawText, r.isMeta === true) : rawText;
       redactionHits += countRedactions(text);
       const textRedacted = redactText(text);
       redactedChars += text.length - textRedacted.length;
@@ -232,7 +234,8 @@ export function readClaudeCode(root) {
     });
     // Each file is grouped as soon as it is read, so only one file's records
     // are held at a time: a large log set otherwise exhausts the heap.
-    for (const r of parsed) ingest(r, relPath);
+    const fileAgent = toPosix(relPath).match(/(?:^|\/)subagents\/agent-([^/]+)\.jsonl$/)?.[1];
+    for (const r of parsed) ingest(r, relPath, fileAgent);
   }
 
   const sessionList = [...sessions.values()].map((s) => ({

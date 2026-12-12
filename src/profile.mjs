@@ -163,7 +163,7 @@ const CAPTURE_LEVEL = { "claude-code": "full" };
 // logs rotate and old sessions are pruned.
 export function summarizeSources(parsed) {
   const headless = parsed?.headless ?? {};
-  if (!parsed?.sessions?.length && !Object.keys(headless).length) return null;
+  const subagentIds = parsed?.subagentIds ?? {};
   const by = new Map();
   for (const s of parsed?.sessions ?? []) {
     const key = s.source || "claude-code";
@@ -175,9 +175,10 @@ export function summarizeSources(parsed) {
     if (to && (!e.to || to > e.to)) e.to = to;
     by.set(key, e);
   }
-  for (const key of Object.keys(headless)) {
+  for (const key of [...Object.keys(headless), ...Object.keys(subagentIds)]) {
     if (!by.has(key)) by.set(key, { source: key, sessions: 0, from: null, to: null });
   }
+  if (!by.size) return null;
   return [...by.values()].map((e) => ({
     source: e.source,
     captureLevel: CAPTURE_LEVEL[e.source] ?? "structural",
@@ -187,9 +188,8 @@ export function summarizeSources(parsed) {
     // opencode's sqlite db vs its partial JSON cache). mergeSources carries it
     // out of the adapters; null for sources with a single read path.
     backend: parsed.backends?.[e.source] ?? null,
-    // Optional: absent when the source had no headless runs, so older profiles
-    // keep their shape.
     ...(headless[e.source] ? { headless: headless[e.source] } : {}),
+    ...(subagentIds[e.source]?.length ? { subagentSessions: subagentIds[e.source].length } : {}),
   }));
 }
 
@@ -200,6 +200,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
   const tos = projects.map((p) => p.to).filter(Boolean).sort();
   const selected = projects.filter((p) => p.selected);
   const others = projects.filter((p) => !p.selected);
+  const subagentSessions = (sources ?? []).reduce((n, s) => n + (s.subagentSessions ?? 0), 0);
   const nById = (i) => narrative?.projects?.find((x) => x.id === `p${i + 1}`) || {};
 
   return {
@@ -212,6 +213,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
       products: projects.length,
       sessions: projects.reduce((n, p) => n + p.sessions, 0),
       instructions: projects.reduce((n, p) => n + p.userMessages, 0),
+      ...(subagentSessions ? { subagentSessions } : {}),
       // How many machines the logs came from; absent when one, so a
       // one-machine profile keeps its shape.
       ...(machines > 1 ? { machines } : {}),
@@ -304,6 +306,8 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 
 // --- render -------------------------------------------------------------------
 
+export const subagentDisclosure = (n) => `${n} sub-agent session${n === 1 ? "" : "s"} set aside`;
+
 const land = (l) =>
   `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`;
 
@@ -349,9 +353,14 @@ export function renderMarkdown(p) {
   L.push(`Log consistency screen: ${p.authenticity.score == null ? "n/a" : `${p.authenticity.score}/100`} (${p.authenticity.note})`);
   if (p.sources?.length) {
     const src = p.sources
-      .map((s) => `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${s.sessions} sessions read${s.headless ? `, ${s.headless} headless runs set aside` : ""}`)
+      .map((s) => [
+        `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${s.sessions} sessions read`,
+        s.headless && `${s.headless} headless runs set aside`,
+        s.subagentSessions && subagentDisclosure(s.subagentSessions),
+      ].filter(Boolean).join(", "))
       .join(" · ");
     L.push(`Sources: ${src}`);
+    if (p.volume.subagentSessions) L.push(`${subagentDisclosure(p.volume.subagentSessions)} in total.`);
     L.push(`Window and counts are lower bounds: logs rotate and old sessions are pruned.`);
     L.push(p.volume.machines > 1
       ? `Machines read: ${p.volume.machines}.`

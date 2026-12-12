@@ -45,7 +45,7 @@ import { computeForensics } from "../src/forensics.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { enrichRepo, describeContextGaps } from "../src/enrich.mjs";
 import { generateNarrative, narrativeInputFor, selectionDrift } from "../src/profile-llm.mjs";
-import { selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources } from "../src/profile.mjs";
+import { selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure } from "../src/profile.mjs";
 import { buildContact } from "../src/contact.mjs";
 import { submitProfile, buildPayload, readAttachment } from "../src/submit.mjs";
 import { buildTrajectory } from "../src/trajectory.mjs";
@@ -173,6 +173,10 @@ async function loadProfileInputs(out) {
   for (const [source, n] of Object.entries(parsed.headless ?? {})) {
     console.log(`      ${source}: ${n} headless runs set aside (started by code: Agent SDK, claude -p, codex exec; not counted as sessions)`);
   }
+  const sources = summarizeSources(parsed);
+  for (const { source, subagentSessions } of sources ?? []) {
+    if (subagentSessions) console.log(`      ${source}: ${subagentDisclosure(subagentSessions)}`);
+  }
   const oc = parsed.sessions.filter(s => s.source === "opencode");
   if (oc.length) {
     // Surface WHICH backend read opencode: the sqlite db is far more complete
@@ -217,7 +221,6 @@ async function loadProfileInputs(out) {
   const agenticLiteracy = computeAgenticLiteracy(parsed);
   const intensity = computeIntensity(parsed, { tz });
   const distribution = computeDistribution(projects);
-  const sources = summarizeSources(parsed);
   const machines = parsed.machines;
   return { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines, out };
 }
@@ -411,7 +414,7 @@ async function cmdSubmit() {
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
     const intensity = computeIntensity(parsed, { tz });
-    const logs = assessAgainstLogs(profile, digest.projects, { intensity, headless: parsed.headless });
+    const logs = assessAgainstLogs(profile, digest.projects, { intensity, headless: parsed.headless, subagentIds: parsed.subagentIds });
     issues.push(...logs.issues);
     excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);

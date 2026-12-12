@@ -45,6 +45,11 @@ export function assessStructure(profile) {
       issues.push(`volume.sessions is ${vol.sessions} but the sources block records only ${captured} sessions read`);
     }
   }
+  const subagents = Array.isArray(profile?.sources)
+    ? profile.sources.reduce((n, s) => n + (Number(s.subagentSessions) || 0), 0) : 0;
+  if ((vol.subagentSessions ?? 0) !== subagents) {
+    issues.push(`volume.subagentSessions is ${vol.subagentSessions ?? 0} but the sources sum to ${subagents}`);
+  }
 
   // Day-count invariant: a day cannot be active outside the observed window.
   // Both counts bucket in the same recorded timezone since #8, so this holds
@@ -251,6 +256,19 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
       const derived = opts.headless[s.source] ?? 0;
       if ((Number(s.headless) || 0) > derived) {
         excess(`${s.source}: claims ${s.headless} headless runs, logs show ${derived}`);
+      }
+    }
+  }
+
+  if (opts.subagentIds) {
+    const total = Object.values(opts.subagentIds).reduce((n, ids) => n + ids.length, 0);
+    if (vol.subagentSessions > total) {
+      excess(`profile claims ${vol.subagentSessions} sub-agent sessions, logs show ${total}`);
+    }
+    for (const s of profile?.sources ?? []) {
+      const derived = opts.subagentIds[s.source]?.length ?? 0;
+      if (s.subagentSessions > derived) {
+        excess(`${s.source}: claims ${s.subagentSessions} sub-agent sessions, logs show ${derived}`);
       }
     }
   }

@@ -626,11 +626,11 @@ test("PRIVACY: config.update's systemPrompt and state.json's title/lastPrompt ne
 
 // ── 7. Multi-agent rollup: agents/main + agents/sub1 -> ONE session, time-ordered ──
 
-test("multi-agent rollup: agents/main + agents/sub1 fold into ONE session, messages ordered by record time across files", () => {
+test("unlinked agent rollup: agents/main + agents/sub1 fold into ONE session, messages ordered by record time across files", () => {
   withRoot((root) => {
     const { dir, sessionId } = makeSessionDir(root);
     writeStateJson(dir, {
-      agents: { main: { type: "main", parentAgentId: null }, sub1: { type: "worker", parentAgentId: "main" } },
+      agents: { main: { type: "main", parentAgentId: null }, sub1: { type: "peer", parentAgentId: null } },
     });
     // main: user at T(0), assistant flush at T(4) (interleaved with sub1 below),
     // then a trailing user message at T(10) tying with sub1's own T(10) below.
@@ -687,11 +687,11 @@ test("multi-agent rollup: agents/main + agents/sub1 fold into ONE session, messa
 
 // ── 7b. agentsDir iteration is alphabetical, not creation/readdir order ──
 
-test("multi-agent tie-break is alphabetical regardless of on-disk creation order: an agent dir created LAST alphabetically-first ('main' after 'zzz') still sorts first on an identical-ts tie", () => {
+test("unlinked agent tie-break is alphabetical regardless of on-disk creation order: an agent dir created LAST alphabetically-first ('main' after 'zzz') still sorts first on an identical-ts tie", () => {
   withRoot((root) => {
     const { dir } = makeSessionDir(root);
     writeStateJson(dir, {
-      agents: { main: { type: "main", parentAgentId: null }, zzz: { type: "worker", parentAgentId: "main" } },
+      agents: { main: { type: "main", parentAgentId: null }, zzz: { type: "peer", parentAgentId: null } },
     });
     // Deliberately write "zzz" to disk BEFORE "main", so raw readdirSync()
     // enumeration (which can reflect inode/creation order, not name order)
