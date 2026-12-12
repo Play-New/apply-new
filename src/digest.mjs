@@ -23,7 +23,7 @@ const RESEARCH = new Set(["Read", "Grep", "Glob", "WebSearch", "WebFetch"]);
 // the scratch ROOTS (/tmp, /var/folders, with the macOS /private alias) —
 // matching anywhere in the path silently dropped real projects under
 // directories merely named tmp/ or private/ (e.g. ~/tmp/scratchpad-app).
-const isEphemeral = (cwd) => /^\/(?:private\/)?(?:tmp|var\/folders)\//.test(cwd);
+export const isEphemeralSession = (s) => /^\/(?:private\/)?(?:tmp|var\/folders)\//.test(s.cwdRaw || s.cwdRedacted || "");
 
 // Cluster sessions by product: the repo segment of the working dir.
 function repoKey(cwd) {
@@ -488,8 +488,8 @@ export function buildDigest(parsed) {
   const products = new Map();
 
   for (const s of parsed.sessions) {
+    if (isEphemeralSession(s)) continue;
     const cwd = s.cwdRaw || s.cwdRedacted || "";
-    if (isEphemeral(cwd)) continue;
     // A session from another machine carries its product, resolved on the
     // disk that holds its folder; the same path on two machines is two folders.
     const at = `${s.machine ?? ""}\0${cwd}`;

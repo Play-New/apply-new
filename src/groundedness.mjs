@@ -136,6 +136,9 @@ function collectSupportPool(profile) {
 
   // Top-level volume + window + authenticity
   addNumber(profile?.volume?.sessions);
+  addNumber(profile?.volume?.sessionsRead);
+  addNumber(profile?.volume?.unattributed?.total);
+  addNumber(profile?.volume?.unattributed?.temporaryFolder);
   addNumber(profile?.volume?.subagentSessions);
   addNumber(profile?.volume?.products);
   addNumber(profile?.volume?.instructions);
@@ -143,6 +146,9 @@ function collectSupportPool(profile) {
   // Per-source capture counts are citable ("941 sessions read from …")
   for (const s of profile?.sources ?? []) {
     addNumber(s.sessions);
+    addNumber(s.attributed);
+    addNumber(s.unattributed?.total);
+    addNumber(s.unattributed?.temporaryFolder);
     addNumber(s.headless);
     addNumber(s.subagentSessions);
   }

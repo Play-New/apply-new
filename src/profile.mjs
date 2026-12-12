@@ -3,6 +3,8 @@
 // prose fields come from the narrative step. The Markdown is just a view, so
 // human and agent never diverge.
 
+import { isEphemeralSession } from "./digest.mjs";
+
 // --- representative selection: significance leads, diversity breaks ties -----
 //
 // The pick is driven by how SIGNIFICANT the work is, not by how many chat
@@ -165,10 +167,12 @@ export function summarizeSources(parsed) {
   const headless = parsed?.headless ?? {};
   const subagentIds = parsed?.subagentIds ?? {};
   const by = new Map();
+  const empty = (source) => ({ source, sessions: 0, temporaryFolder: 0, from: null, to: null });
   for (const s of parsed?.sessions ?? []) {
     const key = s.source || "claude-code";
-    const e = by.get(key) || { source: key, sessions: 0, from: null, to: null };
+    const e = by.get(key) || empty(key);
     e.sessions++;
+    if (isEphemeralSession(s)) e.temporaryFolder++;
     const from = typeof s.firstTs === "string" ? s.firstTs.slice(0, 7) : null;
     const to = typeof s.lastTs === "string" ? s.lastTs.slice(0, 7) : from;
     if (from && (!e.from || from < e.from)) e.from = from;
@@ -176,13 +180,15 @@ export function summarizeSources(parsed) {
     by.set(key, e);
   }
   for (const key of [...Object.keys(headless), ...Object.keys(subagentIds)]) {
-    if (!by.has(key)) by.set(key, { source: key, sessions: 0, from: null, to: null });
+    if (!by.has(key)) by.set(key, empty(key));
   }
   if (!by.size) return null;
   return [...by.values()].map((e) => ({
     source: e.source,
     captureLevel: CAPTURE_LEVEL[e.source] ?? "structural",
     sessions: e.sessions,
+    attributed: e.sessions - e.temporaryFolder,
+    unattributed: { total: e.temporaryFolder, temporaryFolder: e.temporaryFolder },
     window: e.from ? { from: e.from, to: e.to } : null,
     // Which read path served this source, when it has more than one (e.g.
     // opencode's sqlite db vs its partial JSON cache). mergeSources carries it
@@ -191,6 +197,12 @@ export function summarizeSources(parsed) {
     ...(headless[e.source] ? { headless: headless[e.source] } : {}),
     ...(subagentIds[e.source]?.length ? { subagentSessions: subagentIds[e.source].length } : {}),
   }));
+}
+
+export function sessionTotals(sources) {
+  const sessionsRead = sources.reduce((n, s) => n + s.sessions, 0);
+  const temporaryFolder = sources.reduce((n, s) => n + s.unattributed.temporaryFolder, 0);
+  return { sessionsRead, unattributed: { total: temporaryFolder, temporaryFolder } };
 }
 
 // --- assemble ----------------------------------------------------------------
@@ -235,6 +247,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
     volume: {
       products: projects.length,
       sessions: projects.reduce((n, p) => n + p.sessions, 0),
+      ...(sources?.length && sources.every((s) => s.unattributed) ? sessionTotals(sources) : {}),
       instructions: projects.reduce((n, p) => n + p.userMessages, 0),
       ...(subagentSessions ? { subagentSessions } : {}),
       // How many machines the logs came from; absent when one, so a
@@ -333,18 +346,26 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 
 export const subagentDisclosure = (n) => `${n} sub-agent session${n === 1 ? "" : "s"} set aside`;
 
+function sessionDisclosure(read, attributed, skipped) {
+  const count = `${read} session${read === 1 ? "" : "s"} read`;
+  if (!skipped) return count;
+  const reason = skipped.total ? ` (${skipped.temporaryFolder} in temporary folders)` : "";
+  return `${count}, ${attributed} attributed to products, ${skipped.total} unattributed${reason}`;
+}
+
 const land = (l) =>
   `commits ${l.commits} · reverts ${l.reverts} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`;
 
 // The part of the report Play New reads first: how the person uses coding
 // agents, before anything about their projects.
-function agentUsage(p, L) {
+function agentUsage(p, L, basis) {
   const a = p.agenticLiteracy;
   const r = p.aiRelationship;
   const tools = p.connectedTools;
   if (!a && !r && !tools) return;
   const sum = (k) => (p.projects ?? []).reduce((n, x) => n + (Number(x.metrics?.orchestration?.[k]) || 0), 0);
   L.push(`\n## How they use coding agents`);
+  if (basis && (a || tools)) L.push(`Agent activity and MCP calls draw on ${basis}.`);
   if (a) {
     const u = a.uses;
     L.push(`\n### Primitives`);
@@ -377,6 +398,7 @@ function agentUsage(p, L) {
   }
   if (r) {
     L.push(`\n### Prompting`);
+    if (basis) L.push(`Prompt analysis covers ${basis}.`);
     L.push(`${r.directing}% directing · ${r.coThinking}% co-thinking · ${r.mode}`);
     if (r.narrative) L.push(r.narrative);
   }
@@ -404,23 +426,26 @@ function logConsistency(authenticity, L) {
 
 export function renderMarkdown(p, { shareable = false } = {}) {
   const L = [];
+  const basis = !p.volume.unattributed?.total ? null
+    : p.volume.sessionsRead === 1 ? "the one session read" : `all ${p.volume.sessionsRead} sessions read`;
   const c = p.contact || {};
   L.push(`# Agentic profile${c.name ? ` — ${c.name}` : ""}`);
   const meta = (shareable ? [c.status] : [c.email, c.city, c.status]).filter(Boolean).join(" · ");
   if (meta) L.push(meta);
   L.push(
-    `Window: ${p.window.from} → ${p.window.to} · ${p.volume.sessions} sessions · ${p.volume.instructions} instructions · ${p.volume.products} products`,
+    `${basis ? "Product window" : "Window"}: ${p.window.from ?? "n/a"} → ${p.window.to ?? "n/a"} · ${p.volume.sessions} sessions · ${p.volume.instructions} instructions · ${p.volume.products} products`,
   );
   logConsistency(p.authenticity, L);
   if (p.sources?.length) {
     const src = p.sources
       .map((s) => [
-        `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${s.sessions} sessions read`,
+        `${s.source} (${s.captureLevel} capture${s.backend ? `, ${s.backend}` : ""}) · ${sessionDisclosure(s.sessions, s.attributed, s.unattributed)}`,
         s.headless && `${s.headless} headless runs set aside`,
         s.subagentSessions && subagentDisclosure(s.subagentSessions),
       ].filter(Boolean).join(", "))
       .join(" · ");
     L.push(`Sources: ${src}`);
+    if (p.volume.unattributed) L.push(`Overall, ${sessionDisclosure(p.volume.sessionsRead, p.volume.sessions, p.volume.unattributed)}.`);
     if (p.volume.subagentSessions) L.push(`${subagentDisclosure(p.volume.subagentSessions)} in total.`);
     L.push(`Window and counts are lower bounds: logs rotate and old sessions are pruned.`);
     L.push(p.volume.machines > 1
@@ -428,7 +453,7 @@ export function renderMarkdown(p, { shareable = false } = {}) {
       : `Machines read: 1. Work done on other machines is not in this profile.`);
   }
   if (p.summary) L.push(`\n${p.summary}`);
-  agentUsage(p, L);
+  agentUsage(p, L, basis);
 
   if (p.domains?.length) {
     L.push(`\n## Domains`);
@@ -474,6 +499,7 @@ export function renderMarkdown(p, { shareable = false } = {}) {
   }
 
   L.push(`\n## Cognitive profile`);
+  if (basis) L.push(`Prompt length draws on ${basis}. Other tags use attributed sessions.`);
   if (p.cognitive.tags.length) L.push(`tags: ${p.cognitive.tags.join(" · ")}`);
   if (p.cognitive.narrative) L.push(p.cognitive.narrative);
 
@@ -482,6 +508,7 @@ export function renderMarkdown(p, { shareable = false } = {}) {
   if (p.intensity) {
     const i = p.intensity;
     L.push(`\n## Practice intensity`);
+    if (basis) L.push(`Activity uses timestamps from ${basis}.`);
     const tzNote = i.timezone && i.timezone !== "UTC" ? ` (days counted in ${i.timezone})` : "";
     L.push(`- Active days: ${i.activeDays} / ${i.observedDays} (${Math.round(i.activeDaysRatio * 100)}%)${tzNote}`);
     L.push(`- Median sessions per active day: ${i.medianSessionsPerActiveDay}`);
@@ -496,7 +523,7 @@ export function renderMarkdown(p, { shareable = false } = {}) {
     const d = p.distribution;
     L.push(`\n## Work distribution`);
     L.push(`- Sessions per product: median ${d.medianSessionsPerProduct} · mean ${d.meanSessionsPerProduct}`);
-    L.push(`- Top 3 products: ${Math.round(d.top3Share * 100)}% of all sessions`);
+    L.push(`- Top 3 products: ${Math.round(d.top3Share * 100)}% of attributed sessions`);
     L.push(`- Multi-month products: ${d.multiMonthProducts} / ${d.products} (${Math.round(d.multiMonthShare * 100)}%)`);
     L.push(`Shape: ${d.shape}`);
     if (d.narrative) L.push(`\n${d.narrative}`);
@@ -508,6 +535,7 @@ export function renderMarkdown(p, { shareable = false } = {}) {
   // the LLM narrative, then the principles the candidate codified for themselves.
   if (p.trajectory) {
     L.push(`\n## Trajectory`);
+    if (basis) L.push(`Changes over time draw on ${basis}.`);
     if (p.trajectory.narrative) L.push(p.trajectory.narrative);
 
     if (p.trajectory.shifts && p.trajectory.shifts.deltas) {
