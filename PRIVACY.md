@@ -24,7 +24,7 @@ When you run `apply-new submit --yes`, the following is transmitted:
 
 What we **never** collect: client names, product names, person names, repository names, your code, your raw logs. Framework-injected text in the logs — tool reminders, instruction dumps, attached-file wrappers — is filtered out before anything is counted or sampled, and is never treated as your own words.
 
-The narrative is written under hard constraints: no proper names, evidence-based only, no hyperbole. A pre-submit *groundedness check* verifies that the prose anchors (numbers, technology names, type tags, year-months) trace back to the structured data.
+The narrative is written under hard constraints: no proper names, evidence-based only, no hyperbole. A pre-submit *groundedness check* verifies that numbers, technology names, type tags and dates in the prose trace back to the structured data. It checks full dates by month and quarters by exact match. A year in a phrase like “in 2026” needs a recorded month or quarter in that year. The digits in these dates never count as separate numbers.
 
 **Sessions set aside.** We count headless runs and sub-agent sessions separately from personal sessions for each coding agent. We submit only counts of sub-agent sessions. The parent’s delegation still counts. The sub-agent’s prompts and tool calls are excluded from your activity and the narrative input.
 

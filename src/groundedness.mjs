@@ -7,7 +7,7 @@
 // logs, name a technology nobody touched, invent a behaviour.
 //
 // We don't try to be a fact-checker. We extract verifiable ANCHORS from the
-// prose (numbers, technology names, type tags, year-months) and check that
+// prose (numbers, technology names, type tags, dates) and check that
 // each anchor exists somewhere in the structured data the prose was generated
 // from. The score is the percentage of anchors supported.
 //
@@ -64,13 +64,28 @@ const COGNITIVE_TAGS = [
   "research-first","decomposer","orchestrator","verification-heavy","risk-calibrated",
 ];
 
+const PERIOD = /\b(?:19|20)\d{2}-(?:Q[1-4]|[1-9]|(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)\b/g;
+const YEAR = /\b(?:in|since|from|until|by|of|during|january|february|march|april|may|june|july|august|september|october|november|december)\s+((?:19|20)\d{2})\b(?![.,]\d|\s*%)/gi;
+const COUNT_UNIT = /^\s+(?:sessions|products|projects|commits|reverts|days|calls|runs|files|commands|instructions|messages|tokens|prompts|tools|agents|delegations)\b/i;
+
 // Extract candidate ANCHORS from a chunk of prose.
 function extractAnchors(text) {
   if (!text || typeof text !== "string") return [];
   const anchors = [];
 
-  // Numbers that look meaningful (>1 digit OR followed by a unit/word).
-  for (const m of text.matchAll(/\b\d{1,5}(?:[.,]\d+)?\b/g)) {
+  // Consume dates before checking counts so their digits cannot match unrelated numbers.
+  const dates = [];
+  const withoutPeriods = text.replace(PERIOD, (raw) => {
+    dates.push({ kind: "period", value: raw.slice(0, 7), raw });
+    return "#";
+  });
+  const withoutDates = withoutPeriods.replace(YEAR, (raw, year, offset) => {
+    if (COUNT_UNIT.test(withoutPeriods.slice(offset + raw.length))) return raw;
+    dates.push({ kind: "period", value: year, raw: year });
+    return "#";
+  });
+
+  for (const m of withoutDates.matchAll(/\b\d{1,5}(?:[.,]\d+)?\b/g)) {
     const n = Number(m[0].replace(",", "."));
     if (Number.isFinite(n) && n >= 2) anchors.push({ kind: "number", value: n, raw: m[0] });
   }
@@ -80,10 +95,7 @@ function extractAnchors(text) {
     anchors.push({ kind: "percent", value: Number(m[1]) / 100, raw: m[0] });
   }
 
-  // Year-months (2026-03, 2026-Q1).
-  for (const m of text.matchAll(/\b20\d{2}-(?:Q[1-4]|0?[1-9]|1[0-2])\b/g)) {
-    anchors.push({ kind: "period", value: m[0], raw: m[0] });
-  }
+  for (const date of dates) anchors.push(date);
 
   // Technology names — case-insensitive but anchored on word boundary.
   // AI-tooling words are pre-grounded (a candidate using Apply New is using
@@ -131,7 +143,10 @@ function collectSupportPool(profile) {
   };
   const addText = (s) => {
     if (!s) return;
-    for (const m of String(s).match(/\b20\d{2}-(?:Q[1-4]|0?[1-9]|1[0-2])\b/g) ?? []) periods.add(m);
+    for (const raw of String(s).match(PERIOD) ?? []) {
+      periods.add(raw.slice(0, 7));
+      periods.add(raw.slice(0, 4));
+    }
   };
 
   // Top-level volume + window + authenticity
@@ -258,7 +273,6 @@ function collectSupportPool(profile) {
   }
   if (s?.midpoint) addText(s.midpoint);
   for (const q of profile?.trajectory?.topics ?? []) { addText(q.quarter); for (const th of q.themes ?? []) addNumber(th.count); }
-  for (const pr of profile?.trajectory?.principlesAdopted ?? []) addText(pr.when);
 
   return { numbers, ratios, periods, tech, tags };
 }
@@ -303,6 +317,8 @@ function classifyTextFields(profile) {
   }
   for (const pr of profile?.trajectory?.principlesAdopted ?? []) {
     if (pr?.text) fields.push({ where: "trajectory.principles", text: pr.text });
+    // The narrative writes `when`, so it is a claim to check, never support.
+    if (pr?.when) fields.push({ where: "trajectory.principles", text: String(pr.when) });
   }
   return fields;
 }
