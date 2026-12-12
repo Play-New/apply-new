@@ -48,3 +48,14 @@ test("numbers come from the logs; prose, choice and artifacts from the file", ()
   const payload = buildPayload(out);
   assert.deepEqual(payload.domains, [{ label: "auth", note: "login work" }]);
 });
+
+test("submit rebuilds the log checks and score even after a profile edit", () => {
+  const edited = {
+    contact: { email: "sample@example.invalid" },
+    authenticity: { score: 100, checks: [{ id: "malformed_lines", status: "pass" }] },
+  };
+  const logs = { ...parsed, files: parsed.files.map((file) => ({ ...file, malformed: 1 })) };
+  const { authenticity } = buildPayload(rebuildFromLogs(edited, logs, { tz: "UTC" }));
+  assert.equal(authenticity.score, 75);
+  assert.deepEqual(authenticity.checks?.find((c) => c.id === "malformed_lines"), { id: "malformed_lines", status: "flag" });
+});
