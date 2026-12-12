@@ -19,7 +19,11 @@ claude
 > /apply-new
 ```
 
-The slash command asks for four contact fields (name, email, city, status), reads your Claude Code history, and lets your own Claude write a short profile about you. Two files come out in `out/`: `profile.md` for humans, `candidate.json` for agents. Submission is a second step. You can keep the profile for yourself.
+The slash command asks for four contact fields (name, email, city, status), reads your Claude Code history, and lets your own Claude write a short profile about you.
+
+**Share `out/profile.share.md`** if you want to forward the report. It keeps your first name, status, narrative, domain labels and notes, stack and artifact labels. Like submission, it omits local repository labels and per-domain counts. It also omits your email and city.
+
+Keep `out/profile.md` for your own review and `out/candidate.json` for the submission process. Both contain local project names. `generate` and `finalize` write all three files when they finish the profile. Submitting to Play New is a separate, optional step.
 
 ```
 node bin/apply-new.mjs submit --yes

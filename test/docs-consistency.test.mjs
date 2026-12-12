@@ -83,6 +83,13 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 const privacy = readFileSync(new URL("../PRIVACY.md", import.meta.url), "utf8");
 
+test("README and slash command review steps distinguish the private and shareable Markdown files", () => {
+  for (const text of [readme, command.slice(command.indexOf("6. **"), command.indexOf("## Notes"))]) {
+    assert.ok(text.includes("`out/profile.share.md`"));
+    assert.ok(text.includes("`out/profile.md`"));
+  }
+});
+
 test("the Node floor is pinned in engines, README, and the runtime check", () => {
   assert.equal(pkg.engines?.node, ">=20", "package.json engines must state >=20");
   assert.ok(readme.includes("Node 20"), "README must state the Node requirement");

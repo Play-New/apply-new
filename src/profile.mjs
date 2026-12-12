@@ -399,11 +399,11 @@ function logConsistency(authenticity, L) {
   L.push("");
 }
 
-export function renderMarkdown(p) {
+export function renderMarkdown(p, { shareable = false } = {}) {
   const L = [];
   const c = p.contact || {};
   L.push(`# Agentic profile${c.name ? ` — ${c.name}` : ""}`);
-  const meta = [c.email, c.city, c.status].filter(Boolean).join(" · ");
+  const meta = (shareable ? [c.status] : [c.email, c.city, c.status]).filter(Boolean).join(" · ");
   if (meta) L.push(meta);
   L.push(
     `Window: ${p.window.from} → ${p.window.to} · ${p.volume.sessions} sessions · ${p.volume.instructions} instructions · ${p.volume.products} products`,
@@ -431,13 +431,14 @@ export function renderMarkdown(p) {
     L.push(`\n## Domains`);
     for (const d of p.domains) {
       const note = d.note ? ` — ${d.note}` : "";
-      L.push(`- **${d.label}** · ${d.products} products · ${d.sessions} sessions${note}`);
+      const counts = shareable ? "" : ` · ${d.products} products · ${d.sessions} sessions`;
+      L.push(`- **${d.label}**${counts}${note}`);
     }
   }
 
   L.push(`\n## Representative projects`);
   for (const pr of p.projects) {
-    const headTail = pr.repoLabel ? ` _(${pr.id} — ${pr.repoLabel})_` : ` _(${pr.id})_`;
+    const headTail = !shareable && pr.repoLabel ? ` _(${pr.id} — ${pr.repoLabel})_` : ` _(${pr.id})_`;
     L.push(`\n### ${pr.domain || "(domain)"}  ·  ${pr.type.join(" · ")}${headTail}`);
     L.push(`${pr.span.from ?? "n/a"}→${pr.span.to ?? "n/a"} · ${pr.sessions} sessions · ${land(pr.landing)}`);
     if (pr.tech.length) L.push(`stack: ${pr.tech.join(", ")}`);
@@ -464,7 +465,7 @@ export function renderMarkdown(p) {
   if (p.otherProjects.length) {
     L.push(`\n## Other projects (inventory)`);
     for (const o of p.otherProjects) {
-      const tag = o.repoLabel ? ` _(${o.repoLabel})_` : "";
+      const tag = !shareable && o.repoLabel ? ` _(${o.repoLabel})_` : "";
       L.push(`- ${o.type.join(" · ")} · ${o.span.from ?? "n/a"}→${o.span.to ?? "n/a"} · ${o.sessions} sess${tag}`);
     }
   }
