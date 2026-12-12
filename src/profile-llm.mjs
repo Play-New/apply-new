@@ -6,6 +6,7 @@
 // Anonymization happens HERE: the system prompt forbids proper names and the
 // projects are keyed by opaque id (p1, p2…), never by repo name. So enrichment
 // (which is full of real names) goes in, context-only prose comes out.
+import { connectedCounts } from "./agentic-literacy.mjs";
 import { redactText } from "./redact.mjs";
 
 import { readFileSync } from "node:fs";
@@ -38,6 +39,8 @@ You may also receive an AGENTIC_LITERACY block with three groups of counts:
   - uses: sub-agent delegations, task-tracking events, slash commands (built-in vs custom), MCP servers (public vs custom).
   - builds: skills / commands / agents / hooks authored, CLAUDE.md and AGENTS.md files written.
   - designs: ExitPlanMode, TodoWrite, AskUserQuestion invocations.
+You may cite connectedTools counts in agentic_literacy. MCP reads and writes are inferred from tool names. Other calls contribute only to totals. GitHub reviewed counts PRs created in the window and reviewed at any time. agentCoauthored counts commit message matches, which cannot verify a trailer. Never infer that all GitHub activity involved an agent.
+
 Write 2-3 sentences in agentic_literacy.narrative describing what the logs show this person doing with their agent setup. Name actions, with counts where the input has them (e.g. "has authored custom commands"; "integrates a custom MCP server"; "orchestrates extensively via sub-agents"; "tracks-while-running rather than plans-first"). **NEVER name any custom skill, custom command, custom MCP server, project, client, or company** — only describe in the abstract. Evidence-based, no labels.
 
 You also receive an AI_RELATIONSHIP block with a numeric split on a single continuous axis with two poles:
@@ -89,7 +92,7 @@ function scrubExamples(examples) {
 // commit subjects, dependencies, doctrine lines, compaction summaries, code
 // areas, web topics or vocabulary. repoLabel stays so the slash command can
 // name a project to the candidate; submit strips it.
-function narrativeInput(selected, enrichments, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects) {
+function narrativeInput(selected, { trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, allProjects }) {
   return {
     domainEvidence: (allProjects ?? []).map((p) => ({
       type: p.type,
@@ -128,6 +131,7 @@ function narrativeInput(selected, enrichments, trajectory, compactionSummaries, 
         }
       : null,
     agenticLiteracy: agenticLiteracy || null,
+    ...(connectedTools ? { connectedTools: connectedCounts(connectedTools) } : {}),
     intensity: intensity || null,
     distribution: distribution || null,
   };
@@ -216,8 +220,8 @@ export function selectionDrift(saved, fresh) {
 // can call it whatever the environment holds. Every string passes the secret
 // redactor here, the one point both paths cross: the input mixes log text
 // with README, commit and doctrine text read straight from the repository.
-export function narrativeInputFor(selected, enrichments, { trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects } = {}) {
-  return redactDeep(narrativeInput(selected, enrichments, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects));
+export function narrativeInputFor(selected, enrichments, options = {}) {
+  return redactDeep(narrativeInput(selected, options));
 }
 
 function redactDeep(v) {
@@ -231,15 +235,15 @@ function redactDeep(v) {
 // An explicit --narrative-file always wins over the env key: the API path
 // sends the narrative input off-machine, so it must never engage silently
 // or discard a hand-curated narrative just because a key is in the env.
-export async function generateNarrative(selected, enrichments, { overrideFile, trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects } = {}) {
-  const input = narrativeInputFor(selected, enrichments, { trajectory, compactionSummaries, aiRelationship, agenticLiteracy, intensity, distribution, allProjects });
+export async function generateNarrative(selected, enrichments, { overrideFile, ...options } = {}) {
+  const input = narrativeInputFor(selected, enrichments, options);
   const ids = input.projects.map((p) => p.id);
   if (overrideFile) return { narrative: validateNarrative(JSON.parse(readFileSync(overrideFile, "utf8")), overrideFile, ids), input };
   const key = process.env.ANTHROPIC_API_KEY;
   if (key) {
     console.error(
       "[apply-new] ANTHROPIC_API_KEY is set: the narrative input is being sent to api.anthropic.com. It holds\n" +
-        "            usage counts, project labels and types, stack names, landing and orchestration signals, and\n" +
+        "            usage and connected tool counts, project labels and types, stack names, landing and orchestration signals, and\n" +
         "            sampled prompts, after secret redaction. No README, commit or other project text.\n" +
         "            To stay fully local until submit, unset the key and use the /apply-new slash command\n" +
         "            (subscription path) or `prepare` + a hand-written narrative file. See PRIVACY.md."

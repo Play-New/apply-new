@@ -20,6 +20,8 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 
    **Other machines.** Many people run agents on more than one computer, for example a laptop and a remote development box. Run `node bin/apply-new.mjs machines`: it lists the computers this one can reach (online Tailscale peers, then hosts in `~/.ssh/config`). Show the list and ask which ones the candidate works on, and the SSH user for each when the list does not show one. Each chosen machine becomes `--machine <user@host>`. Explain in ONE sentence: apply-new is copied to a temporary folder on that machine over SSH, reduces that machine's logs there, and sends back only redacted records; raw logs stay where they are and the folder is removed. Read a machine only after the candidate says yes to it. Skipping is fine: the profile then says it was read from one machine.
 
+   **GitHub.** Ask “May Apply New use your current `gh` login to search pull requests and commits across all visible organizations, including private ones, for the months in your profile?” Explain in one sentence that only GitHub counts go into the narrative input and submission, with no repository names, titles or code. Append `--github` to prepare only on an explicit yes. The choice is saved in `out/github.json` for finalize and submit, including dry runs.
+
 2. **Run prepare.** Execute, substituting collected fields:
    ```
    node bin/apply-new.mjs prepare \
@@ -57,6 +59,8 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
      ]
    }
    ```
+
+   You may cite `connectedTools` counts in `agentic_literacy`. Report MCP calls as attempts, with reads and writes inferred from action names. Count custom calls only in aggregate. For GitHub, `reviewed` covers PRs created in the window and reviewed at any time. `agentCoauthored` counts commit messages matching a co-author phrase. Never infer that all GitHub activity involved coding agents.
 
    **Hard rules (do not bend):**
    - **No proper names.** No companies, clients, people, products, brands, repositories. Describe each project ONLY by abstract domain and context.
@@ -97,7 +101,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 8. **Mention the groundedness score.** The `assembleProfile` step writes `profile.groundedness.score` — show it to the candidate, e.g. "Groundedness: 92% of the verifiable anchors in the prose match your logs." If anomalies are interesting, glance at them (they're surfaced again at submit).
 
 9. **Tell them how to submit, when ready.** Do NOT submit yourself. Say:
-   > "When you're ready to submit it to Play New, close this session and run `node bin/apply-new.mjs submit --yes` from this folder. The profile stays on your machine until you send it. You can also keep it just for yourself. To see exactly what would be sent first — repository names already stripped — run `node bin/apply-new.mjs submit --dry-run`: it writes `out/payload-preview.json` and sends nothing."
+   > "When you're ready to submit it to Play New, close this session and run `node bin/apply-new.mjs submit --yes` from this folder. The profile stays on your machine until you send it. You can also keep it just for yourself. To see exactly what would be sent first — repository names already stripped — run `node bin/apply-new.mjs submit --dry-run`: it writes `out/payload-preview.json` and sends nothing to Play New. If you opted into GitHub, the preview repeats those searches."
 
    (If the candidate prefers the shorter `apply-new submit --yes`, they can `npm link` once from the repo — but `node bin/apply-new.mjs` works without any setup.)
 

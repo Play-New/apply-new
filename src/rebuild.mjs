@@ -8,7 +8,7 @@ import { assembleProfile, summarizeSources } from "./profile.mjs";
 import { buildTrajectory } from "./trajectory.mjs";
 import { assessGroundedness } from "./groundedness.mjs";
 import { computeAiRelationship } from "./ai-relationship.mjs";
-import { computeAgenticLiteracy } from "./agentic-literacy.mjs";
+import { computeAgentUsage } from "./agentic-literacy.mjs";
 import { computeIntensity } from "./intensity.mjs";
 import { computeDistribution } from "./distribution.mjs";
 
@@ -28,7 +28,7 @@ function proseOf(profile) {
   };
 }
 
-export function rebuildFromLogs(profile, parsed, { tz }) {
+export function rebuildFromLogs(profile, parsed, { tz, github }) {
   const rows = new Map((profile.projects ?? []).filter((p) => p.repoLabel).map((p) => [p.repoLabel, p]));
   const taken = new Set();
   const projects = buildDigest(parsed).projects.map((p) => {
@@ -51,7 +51,7 @@ export function rebuildFromLogs(profile, parsed, { tz }) {
     manifestHash: fingerprint.manifest.bundleHash,
     trajectory: buildTrajectory(parsed),
     aiRelationship: computeAiRelationship(parsed),
-    agenticLiteracy: computeAgenticLiteracy(parsed),
+    ...computeAgentUsage(parsed, github),
     intensity: computeIntensity(parsed, { tz }),
     distribution: computeDistribution(projects),
     sources: summarizeSources(parsed),

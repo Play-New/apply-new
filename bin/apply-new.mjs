@@ -25,6 +25,7 @@
 //                                  # streak). Default UTC; recorded in the profile.
 //   --machine user@host            # also read another machine over SSH (repeatable).
 //                                  # Saved in out/machines.json for finalize and submit.
+//   --github                       # use gh for GitHub counts, choice saved in out/github.json
 //   --narrative-file narrative.json
 //   --endpoint https://...         # override PLAYNEW_INTAKE_URL for submit
 //
@@ -45,14 +46,15 @@ import { computeForensics } from "../src/forensics.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { enrichRepo, describeContextGaps } from "../src/enrich.mjs";
 import { generateNarrative, narrativeInputFor, selectionDrift } from "../src/profile-llm.mjs";
-import { selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure } from "../src/profile.mjs";
+import { profileWindow, selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure } from "../src/profile.mjs";
 import { buildContact } from "../src/contact.mjs";
 import { submitProfile, buildPayload, readAttachment } from "../src/submit.mjs";
 import { buildTrajectory } from "../src/trajectory.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
 import { assessStructure, assessAgainstLogs, submitBlockers } from "../src/consistency.mjs";
 import { computeAiRelationship } from "../src/ai-relationship.mjs";
-import { computeAgenticLiteracy } from "../src/agentic-literacy.mjs";
+import { readGitHub } from "../src/github.mjs";
+import { computeAgentUsage } from "../src/agentic-literacy.mjs";
 import { computeIntensity } from "../src/intensity.mjs";
 import { computeDistribution } from "../src/distribution.mjs";
 import { DEFAULT_TZ } from "../src/days.mjs";
@@ -127,6 +129,15 @@ function machineTargets(out, { save }) {
   }
   if (save) writeFileSync(file, JSON.stringify(targets, null, 2) + "\n");
   return targets;
+}
+
+function githubEnabled(out) {
+  const file = join(out, "github.json");
+  if (sub === "prepare" || sub === "generate") {
+    writeFileSync(file, JSON.stringify(has("github")) + "\n");
+    return has("github");
+  }
+  return has("github") || (existsSync(file) && readFileSync(file, "utf8").trim() === "true");
 }
 
 async function withMachines(parsed, targets) {
@@ -218,11 +229,12 @@ async function loadProfileInputs(out) {
   if (contextGap) console.error(`      note: ${contextGap}`);
   const trajectory = buildTrajectory(parsed);
   const aiRelationship = computeAiRelationship(parsed);
-  const agenticLiteracy = computeAgenticLiteracy(parsed);
+  const github = githubEnabled(out) ? await readGitHub(profileWindow(projects)) : null;
+  const { agenticLiteracy, connectedTools } = computeAgentUsage(parsed, github);
   const intensity = computeIntensity(parsed, { tz });
   const distribution = computeDistribution(projects);
   const machines = parsed.machines;
-  return { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines, out };
+  return { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines, out };
 }
 
 function resolveContact() {
@@ -247,7 +259,7 @@ function writeProfile(out, profile) {
 async function cmdGenerate() {
   const out = outDir();
   console.log(`\napply-new generate\n`);
-  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines } = await loadProfileInputs(out);
+  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines } = await loadProfileInputs(out);
   const { contact, errors } = resolveContact();
   if (errors.length) {
     console.error("\nMissing contact fields:");
@@ -262,6 +274,7 @@ async function cmdGenerate() {
     trajectory,
     aiRelationship,
     agenticLiteracy,
+    connectedTools,
     intensity,
     distribution,
     allProjects: projects,
@@ -277,7 +290,7 @@ async function cmdGenerate() {
 
   console.log(`[5/5] Assembling and saving ...\n`);
   writeProfile(out, assembleWithGroundedness({
-    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines,
+    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
 }
@@ -293,11 +306,12 @@ function assembleWithGroundedness(args) {
 async function cmdPrepare() {
   const out = outDir();
   console.log(`\napply-new prepare\n`);
-  const { parsed, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution } = await loadProfileInputs(out);
+  const { parsed, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution } = await loadProfileInputs(out);
   const input = narrativeInputFor(selected, enrichments, {
     trajectory,
     aiRelationship,
     agenticLiteracy,
+    connectedTools,
     intensity,
     distribution,
     allProjects: projects,
@@ -316,7 +330,7 @@ async function cmdFinalize() {
     console.error(`Missing ${narrativeFile}. Run apply-new prepare first, then write ${OUT_DIR}/narrative.json.`);
     process.exit(2);
   }
-  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines } = await loadProfileInputs(out);
+  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines } = await loadProfileInputs(out);
   const { contact, errors } = resolveContact();
   if (errors.length) {
     console.error("\nMissing contact fields:");
@@ -327,6 +341,7 @@ async function cmdFinalize() {
     trajectory,
     aiRelationship,
     agenticLiteracy,
+    connectedTools,
     intensity,
     distribution,
     allProjects: projects,
@@ -341,7 +356,7 @@ async function cmdFinalize() {
   }
   const { narrative } = await generateNarrative(selected, enrichments, { overrideFile: narrativeFile, ...narrativeArgs });
   writeProfile(out, assembleWithGroundedness({
-    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines,
+    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
 }
@@ -365,13 +380,15 @@ async function cmdSubmit() {
   // exist: a Codex-only candidate has no Claude Code folder.
   let root = flag("root", join(homedir(), ".claude", "projects"));
   if (flag("project")) root = join(root, flag("project"));
-  const parsed = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }), machineTargets(outDir(), { save: false }));
+  const out = outDir();
+  const parsed = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }), machineTargets(out, { save: false }));
   const sessionsRead = parsed.sessions.length;
   const tz = profile.intensity?.timezone || DEFAULT_TZ;
   // What leaves: the file's prose, project choice and artifacts over numbers
   // rebuilt from the logs now. The checks below still read the file, so an
   // edited number is reported, not just silently replaced.
-  const outgoing = sessionsRead ? rebuildFromLogs(profile, parsed, { tz }) : profile;
+  const github = sessionsRead && githubEnabled(out) ? await readGitHub(profile.window) : null;
+  const outgoing = sessionsRead ? rebuildFromLogs(profile, parsed, { tz, github }) : { ...profile, connectedTools: undefined };
 
   console.log(`\napply-new submit\n`);
   console.log(`About to submit to Play New:`);
@@ -381,7 +398,7 @@ async function cmdSubmit() {
   console.log(`  profile: ${profile.volume?.sessions} sessions, ${profile.volume?.products} products`);
   console.log(`  artifacts: ${(profile.projects || []).filter((p) => p.artifact).length}`);
   console.log(`\nNOT submitted: raw logs, local repo context, third-party proper names.`);
-  console.log(`Every number is sent as rebuilt from your logs now; your prose, project choice and artifacts come from the file.`);
+  console.log(`Counts are rebuilt from your logs and any enabled GitHub searches. Prose, project choice and artifacts come from the file.`);
   console.log(`Repository names (repoLabel) are stripped from the payload before it leaves your machine.`);
   console.log(`Inspect the exact outgoing payload:  apply-new submit --dry-run`);
 
@@ -414,7 +431,7 @@ async function cmdSubmit() {
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
     const intensity = computeIntensity(parsed, { tz });
-    const logs = assessAgainstLogs(profile, digest.projects, { intensity, headless: parsed.headless, subagentIds: parsed.subagentIds });
+    const logs = assessAgainstLogs(profile, digest.projects, { connectedTools: outgoing.connectedTools, intensity, headless: parsed.headless, subagentIds: parsed.subagentIds });
     issues.push(...logs.issues);
     excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);
@@ -463,13 +480,13 @@ async function cmdSubmit() {
   };
 
   // --dry-run: write the EXACT outgoing JSON (repository names stripped) and
-  // stop before any network call — so a candidate under NDA can read the very
+  // stop before the intake call — so a candidate under NDA can read the very
   // bytes that would leave the machine. The file is written even when submit
   // would be blocked: inspection is the point; the exit code says which.
   if (has("dry-run")) {
     const previewPath = join(process.cwd(), OUT_DIR, "payload-preview.json");
     writeFileSync(previewPath, JSON.stringify(buildPayload(outgoing), null, 2) + "\n");
-    console.log(`\nWrote ${OUT_DIR}/payload-preview.json — the exact JSON \`submit --yes\` would POST (repository names stripped). Nothing was sent.`);
+    console.log(`\nWrote ${OUT_DIR}/payload-preview.json — the exact JSON \`submit --yes\` would POST (repository names stripped). Nothing was sent to Play New.`);
     const fileArtifacts = (profile.projects ?? []).filter((p) => p.artifact?.type === "file" && p.artifact.path);
     if (fileArtifacts.length) {
       console.log(`Artifact files that would upload as separate parts:`);

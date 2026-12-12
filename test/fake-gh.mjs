@@ -1,0 +1,21 @@
+// Preloaded only in the fixture CLI process, including on Windows.
+import child from "node:child_process";
+import timers from "node:timers/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { appendFileSync } from "node:fs";
+
+const record = (event) => appendFileSync("calls.jsonl", JSON.stringify(event) + "\n");
+const answers = JSON.parse(process.env.FAKE_SEARCH);
+child.execFileSync = () => ""; // Keep contact defaults independent of the local git config.
+child.spawnSync = (command, args, options) => {
+  record({ command, args, timeout: options.timeout });
+  const reply = answers.shift();
+  if (typeof reply === "string") return { status: 1, stderr: reply };
+  if (typeof reply !== "number") return reply;
+  return { status: 0, stdout: JSON.stringify({
+    total_count: reply, incomplete_results: false,
+    items: [{ repository: "phantom-orbit/phantom-fern", title: "phantom-title" }],
+  }) };
+};
+timers.setTimeout = async (ms) => record({ delay: ms });
+syncBuiltinESMExports();
