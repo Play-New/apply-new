@@ -4,9 +4,9 @@ import os from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
-import { mock } from "node:test";
+import { mock, test } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { forAll, random, stamp, message, product } from "./property.mjs";
+import { forAll, random, stamp, message, product, session, toolUse, headlessRun } from "./property.mjs";
 import { fixedWindow } from "../src/window.mjs";
 
 // The redactor captures the account once when the module loads.
@@ -133,6 +133,8 @@ forAll("payload strips private fields from both project lists and headless work"
     const local = { repoLabel: marker, cwdRaw: `/work/${marker}`, path: `/toy/${marker}`, prompt: marker,
       promptKey: marker, promptSamples: [marker] };
     return { id: `p${i}`, ...local, sessions: i, delegated: { runs, ...local }, automations: { count: 1, runs, ...local },
+      metrics: { prompt: marker, delegation: { prompt: marker },
+        orchestration: { prompt: marker, tools: { [marker]: 1, codex: marker } } },
       artifact: { type: "file", path: `/work/${marker}/toy.txt` } };
   });
   const payload = buildPayload({ schema: "playnew-profile/v1", contact, window, projects, otherProjects: projects,
@@ -142,9 +144,22 @@ forAll("payload strips private fields from both project lists and headless work"
   rows.forEach(({ marker, extra }, i) => {
     const runs = 10 + extra;
     assert.ok(!wire.includes(marker));
+    assert.ok(!("metrics" in payload.otherProjects[i]));
     for (const list of [payload.projects, payload.otherProjects]) {
       assert.deepEqual(list[i].automations, { count: 1, runs });
       assert.deepEqual(list[i].delegated, { runs });
     }
   });
+});
+
+test("buildPayload preserves the metrics assembled from personal and headless work", () => {
+  const sources = ["claude-code", "opencode", "codex", "pi", "cursor", "kimi", "antigravity", "gemini", null];
+  const uses = [toolUse("Read"), toolUse("Edit"), toolUse("Task"), toolUse("Bash", "", "codex exec toy")];
+  const sessions = sources.map((source, i) => session(`s${i}`, product("toy"), [message(stamp, "", uses)], source));
+  const { projects } = buildDigest({ sessions, headlessRuns: [headlessRun(product("batch"), "toy")] });
+  const profile = assembleProfile({ projects: projects.map((p) => ({ ...p, selected: true })), contact, window });
+  const expected = structuredClone(profile.projects.map((p) => p.metrics));
+  assert.equal(expected[0].orchestration.toolOverlap, true);
+  assert.equal(expected[1].orchestration, null);
+  assert.deepEqual(buildPayload(profile).projects.map((p) => p.metrics), expected);
 });

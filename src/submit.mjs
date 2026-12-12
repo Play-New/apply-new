@@ -27,17 +27,32 @@ const AUTHENTICITY = ["score", "manifestHash", "note"];
 const CONTACT = ["name", "email", "city", "status"];
 // Domain counts come from the model's grouping and cannot be re-derived.
 const DOMAIN = ["label", "note"];
-const PROJECT = ["id", "selected", "type", "domain", "span", "sessions", "did", "whyRepresentative", "tech", "landing", "metrics"];
+const PROJECT = ["id", "selected", "type", "domain", "span", "sessions", "did", "whyRepresentative", "tech", "landing"];
+const METRICS = ["researchToMutation", "delegation"];
+const ORCHESTRATION = ["delegation", "toolCount", "toolOverlap", "dispatchCommands"];
+// Per-source session counts: a new adapter adds its source name here, or its count is dropped.
+const TOOLS = ["claude-code", "opencode", "codex", "pi", "cursor", "kimi", "antigravity", "gemini", "unknown"];
 const OTHER = ["type", "span", "sessions", "includedBy"];
 const DELEGATED = ["runs", "from", "to", "commits", "checksRun", "editedFiles"];
 const AUTOMATIONS = ["count", "runs", "from", "to"];
 
-const pick = (o, keys) => {
+const pick = (o, keys, accept = () => true) => {
   if (!o || typeof o !== "object") return o ?? null;
   const out = {};
-  for (const k of keys) if (k in o) out[k] = structuredClone(o[k]);
+  for (const k of keys) if (k in o && accept(o[k])) out[k] = structuredClone(o[k]);
   return out;
 };
+
+function metricsOut(m) {
+  const out = pick(m, METRICS, (v) => v === null || Number.isFinite(v));
+  const o = m.orchestration;
+  if (o === null) out.orchestration = null;
+  else if (o && typeof o === "object") {
+    out.orchestration = pick(o, ORCHESTRATION, (v) => v === null || typeof v === "boolean" || Number.isFinite(v));
+    if (o.tools && typeof o.tools === "object") out.orchestration.tools = pick(o.tools, TOOLS, Number.isFinite);
+  }
+  return out;
+}
 
 function projectOut(p, fields) {
   const out = pick(p, fields);
@@ -75,6 +90,7 @@ export function buildPayload(profile) {
   if (Array.isArray(profile.projects)) {
     payload.projects = profile.projects.map((p) => {
       const out = projectOut(p, PROJECT);
+      if (p.metrics && typeof p.metrics === "object") out.metrics = metricsOut(p.metrics);
       if ("artifact" in p) out.artifact = artifactOut(p.artifact);
       return out;
     });
