@@ -14,6 +14,7 @@ npm test          # node --test, zero dependencies, Node >= 20
 
 There is no build step and there are **no runtime dependencies** — a PR that adds one
 needs a very good reason stated in its description.
+Add a property in `test/*.test.mjs` with `forAll(name, rng => input, input => assertion)` from `./property.mjs`, using invented data and fixed times.
 
 ## The frame (the review criterion)
 
