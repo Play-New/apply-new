@@ -213,3 +213,23 @@ test("local and shareable reports distinguish own sessions from delegated work",
     if (shareable) assert.doesNotMatch(md, /toy-wheel/);
   }
 });
+
+test("delegated runs on a renamed clone join the product that shares its root commit", async () => {
+  const { buildDigest } = await import("../src/digest.mjs");
+  const root = "a".repeat(40);
+  const session = {
+    source: "claude-code", sessionId: "s1", machine: "m1", cwdRaw: "/nowhere/old-name", cwdRedacted: "/nowhere/old-name",
+    product: { id: "origin:example.invalid/team/old-name", label: "old-name", rootCommits: [root], depTech: [] },
+    messages: [{ role: "user", ts: "2026-05-01T10:00:00Z", textRedacted: "check the build", toolUses: [] }],
+  };
+  const run = {
+    source: "codex", folder: "/nowhere/new-name", from: "2026-06-01T10:00:00.000Z", to: "2026-06-01T10:05:00.000Z",
+    product: { id: "origin:example.invalid/team/new-name", label: "new-name", rootCommits: [root] },
+    commits: 2, checksRun: true, edits: ["b".repeat(64)],
+  };
+  const { projects } = buildDigest({ sessions: [session], headlessRuns: [run] });
+  assert.equal(projects.length, 1);
+  assert.equal(projects[0].sessions, 1);
+  assert.equal(projects[0].delegated.runs, 1);
+  assert.equal(projects[0].delegated.commits, 2);
+});
