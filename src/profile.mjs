@@ -195,7 +195,7 @@ export function summarizeSources(parsed) {
 
 // --- assemble ----------------------------------------------------------------
 
-export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, intensity, distribution, sources }) {
+export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines }) {
   const froms = projects.map((p) => p.from).filter(Boolean).sort();
   const tos = projects.map((p) => p.to).filter(Boolean).sort();
   const selected = projects.filter((p) => p.selected);
@@ -212,6 +212,9 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
       products: projects.length,
       sessions: projects.reduce((n, p) => n + p.sessions, 0),
       instructions: projects.reduce((n, p) => n + p.userMessages, 0),
+      // How many machines the logs came from; absent when one, so a
+      // one-machine profile keeps its shape.
+      ...(machines > 1 ? { machines } : {}),
     },
     // Coverage disclosure (optional; absent on profiles from older versions).
     // What was read, at what capture level — the profile's own honesty about
@@ -350,6 +353,9 @@ export function renderMarkdown(p) {
       .join(" · ");
     L.push(`Sources: ${src}`);
     L.push(`Window and counts are lower bounds: logs rotate and old sessions are pruned.`);
+    L.push(p.volume.machines > 1
+      ? `Machines read: ${p.volume.machines}.`
+      : `Machines read: 1. Work done on other machines is not in this profile.`);
   }
   if (p.summary) L.push(`\n${p.summary}`);
   agentUsage(p, L);

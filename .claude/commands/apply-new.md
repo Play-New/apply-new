@@ -18,12 +18,15 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 
    While confirming, mention in ONE sentence: day-based counts (active days, longest streak) are bucketed in UTC by default so nothing location-shaped leaves the machine; if they'd rather have them in their local timezone, you'll pass `--tz <IANA zone>` (e.g. `--tz Europe/Rome`) and the zone gets recorded in the profile. Don't push either way — UTC is a fine default.
 
+   **Other machines.** Many people run agents on more than one computer, for example a laptop and a remote development box. Run `node bin/apply-new.mjs machines`: it lists the computers this one can reach (online Tailscale peers, then hosts in `~/.ssh/config`). Show the list and ask which ones the candidate works on, and the SSH user for each when the list does not show one. Each chosen machine becomes `--machine <user@host>`. Explain in ONE sentence: apply-new is copied to a temporary folder on that machine over SSH, reduces that machine's logs there, and sends back only redacted records; raw logs stay where they are and the folder is removed. Read a machine only after the candidate says yes to it. Skipping is fine: the profile then says it was read from one machine.
+
 2. **Run prepare.** Execute, substituting collected fields:
    ```
    node bin/apply-new.mjs prepare \
      --name "<name>" --email "<email>" --city "<city>" --status "<status>"
    ```
    If the candidate opted into a local timezone in step 1, append `--tz <zone>` here AND to the `finalize` call in step 5 (finalize re-reads the logs, so it needs the same zone).
+   Append one `--machine <user@host>` per machine the candidate chose in step 1. prepare saves the list in `out/machines.json`, and finalize and submit read the same machines from it. If a machine cannot be read, prepare stops and names it with the SSH reason: tell the candidate, and run again without that machine if they prefer.
    Show the candidate the line `… representative: …` from the output. This is the auto-selection of representative projects — 3 to 5, adaptive: flagships by significance, plus a 4th/5th slot only when a project adds a new primary type or comparable significance. `--top N` forces a fixed count if the candidate asks.
 
 3. **Read `out/narrative-input.json`.** It contains:

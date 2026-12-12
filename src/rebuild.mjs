@@ -55,6 +55,7 @@ export function rebuildFromLogs(profile, parsed, { tz }) {
     intensity: computeIntensity(parsed, { tz }),
     distribution: computeDistribution(projects),
     sources: summarizeSources(parsed),
+    machines: parsed.machines,
   };
   const draft = assembleProfile(args);
   const out = assembleProfile({ ...args, groundedness: assessGroundedness(draft) });

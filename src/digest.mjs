@@ -149,9 +149,22 @@ function mainRepoRoot(root) {
   return wt ? resolve(wt[1]) : root;
 }
 
+// The repository's identity on every machine: its origin URL, scheme, user
+// and credentials dropped, so one repository checked out on two machines is
+// one product. Null without an origin.
+function originOf(main) {
+  let text;
+  try { text = readLocal(main, join(main, ".git", "config"), 1 << 16); } catch { return null; }
+  const m = text?.match(/\[remote "origin"\][^[]*?^\s*url\s*=\s*(\S+)/m);
+  if (!m) return null;
+  return m[1].replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "").replace(/^([^/:]+):(?!\d)/, "$1/")
+    .replace(/\.git\/?$/, "").replace(/\/+$/, "").toLowerCase();
+}
+
 // The product a session belongs to: the main repository it ran in, while its
 // folder still exists on this machine; otherwise the path-based guess.
-//   id       private clustering key (the main repository's path; local only)
+//   id       private clustering key (the origin, else the main repository's
+//            path; never leaves the machines)
 //   label    the repository's folder name, redacted because it comes from the
 //            raw path. Two repositories may share one: they stay two products
 //            with one label, and submit checks claims against their sum.
@@ -171,8 +184,9 @@ export function resolveProduct(cwdRaw, cwdRedacted) {
     // session sat below its checkout.
     const below = relative(checkout, cwdRaw).split(/[\\/]/).filter(Boolean).length;
     const segs = (cwdRedacted || "").split("/");
+    const origin = originOf(main);
     return {
-      id: `git:${main}`,
+      id: origin ? `origin:${origin}` : `git:${main}`,
       label: redactText(basename(main)) || "unknown",
       checkout: cwdRedacted ? segs.slice(0, segs.length - below).join("/") : null,
       root: main,
@@ -220,17 +234,30 @@ function workspaceDepNames(root) {
   return names;
 }
 
+// The stack a repository's npm manifests declare.
+export function depTechOf(dir) {
+  const labels = new Set();
+  for (const name of workspaceDepNames(dir)) {
+    for (const [re, l] of DEP_LABELS) if (re.test(name)) labels.add(l);
+  }
+  return [...labels];
+}
+
+// What only the machine that holds a working folder can answer: the product
+// it belongs to and the stack its manifests declare. Another machine reads
+// that folder's sessions through these facts.
+export function productFacts(cwdRaw, cwdRedacted) {
+  const product = resolveProduct(cwdRaw, cwdRedacted);
+  const dir = product.root ?? (cwdRaw && existsSync(cwdRaw) ? findRepoRoot(cwdRaw) : null);
+  return { ...product, root: null, depTech: dir ? depTechOf(dir) : [] };
+}
+
 // Merge the two evidence streams into one deduped stack list. Exported so it can
 // be unit-tested against an on-disk fixture directly (buildDigest applies the
 // ephemeral-path filter, which would drop a fixture created under /tmp).
 export function detectStack({ cwdRaw, root = null, exts, cmdsText }) {
-  const labels = new Set();
   const dir = root ?? (cwdRaw && existsSync(cwdRaw) ? findRepoRoot(cwdRaw) : null);
-  if (dir) {
-    for (const name of workspaceDepNames(dir)) {
-      for (const [re, l] of DEP_LABELS) if (re.test(name)) labels.add(l);
-    }
-  }
+  const labels = new Set(dir ? depTechOf(dir) : []);
   for (const ext of Object.keys(exts || {})) if (EXT_LABELS[ext]) labels.add(EXT_LABELS[ext]);
   for (const [re, l] of CMD_LABELS) if (re.test(cmdsText || "")) labels.add(l);
   return [...labels];
@@ -454,18 +481,23 @@ export function buildDigest(parsed) {
   for (const s of parsed.sessions) {
     const cwd = s.cwdRaw || s.cwdRedacted || "";
     if (isEphemeral(cwd)) continue;
-    if (!products.has(cwd)) products.set(cwd, resolveProduct(s.cwdRaw, s.cwdRedacted));
-    const product = products.get(cwd);
+    // A session from another machine carries its product, resolved on the
+    // disk that holds its folder; the same path on two machines is two folders.
+    const at = `${s.machine ?? ""}\0${cwd}`;
+    if (!products.has(at)) products.set(at, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted));
+    const product = products.get(at);
     const key = product.id;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
-        repo: product.label, root: product.root, inRepo: product.id.startsWith("git:"),
+        repo: product.label, root: product.root, inRepo: !product.id.startsWith("path:"),
         cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
-        delegation: 0, planning: 0, firstTs: null, lastTs: null,
+        delegation: 0, planning: 0, firstTs: null, lastTs: null, depTech: new Set(),
       });
     }
     const p = byRepo.get(key);
+    if (!p.root && product.root) p.root = product.root;
+    for (const t of product.depTech ?? []) p.depTech.add(t);
     if (s.cwdRaw && !p.cwds.includes(s.cwdRaw)) p.cwds.push(s.cwdRaw);
     p.sessions++;
     // Which tool produced this session. mergeSources guarantees the tag for
@@ -550,7 +582,7 @@ export function buildDigest(parsed) {
         // Code-volume signal for representative selection (edits/writes landed).
         mutations,
         topAreas: Object.fromEntries(topAreas),
-        tech: detectStack({ cwdRaw, root: p.root, exts: p.exts, cmdsText }),
+        tech: [...new Set([...detectStack({ cwdRaw, root: p.root, exts: p.exts, cmdsText }), ...p.depTech])],
         landing: {
           checksRun,
           commits, reverts,
