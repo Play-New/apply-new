@@ -195,6 +195,25 @@ export function summarizeSources(parsed) {
 
 // --- assemble ----------------------------------------------------------------
 
+const LOG_CHECKS = new Map([
+  ["malformed_lines", "malformed log records"],
+  ["uuid_chain", "missing parent messages"],
+  ["ts_causal", "replies dated before their parent messages"],
+  ["ts_future", "future timestamps"],
+  ["id_format", "unexpected ID prefixes"],
+  ["token_accounting", "cache reads without writes"],
+  ["tool_pairing", "tool calls without results"],
+]);
+
+export function logChecks({ checks, score }) {
+  if (!Array.isArray(checks)) return [];
+  // With no full-capture sessions, only the file check has evidence.
+  return checks
+    .filter((c) => LOG_CHECKS.has(c?.id) && (score != null || c.id === "malformed_lines")
+      && (c.status === "pass" || c.status === "flag"))
+    .map(({ id, status }) => ({ id, status }));
+}
+
 export function profileWindow(projects) {
   const froms = projects.map((p) => p.from).filter(Boolean).sort();
   const tos = projects.map((p) => p.to).filter(Boolean).sort();
@@ -293,6 +312,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
     authenticity: {
       score: forensics?.score ?? null,
       manifestHash: manifestHash || null,
+      ...(forensics?.checks ? { checks: logChecks(forensics) } : {}),
       // The forensic checks inspect tamper-evident fields only full-capture
       // sources carry; say so the moment a structural source is in the mix.
       // A null score means there was no full-capture source to screen at all —
@@ -359,6 +379,26 @@ function agentUsage(p, L) {
   }
 }
 
+function logConsistency(authenticity, L) {
+  const checks = logChecks(authenticity);
+  if (!checks.length) {
+    L.push("Log consistency · Check details unavailable.");
+    return;
+  }
+  const label = ({ id, status }) => {
+    const name = LOG_CHECKS.get(id);
+    return status === "flag" ? `**${name} (flagged)**` : name;
+  };
+  L.push("\n**Log consistency** · These checks cannot prove authenticity.");
+  const file = checks.find((c) => c.id === "malformed_lines");
+  if (file) L.push(`- All sources · checked for ${label(file)}.`);
+  const sessions = checks.filter((c) => c.id !== "malformed_lines");
+  if (sessions.length) L.push(`- Full-capture sessions only · checked for ${sessions.map(label).join(", ")}.`);
+  else if (authenticity.score == null) L.push("- Log consistency screen: n/a for session checks (no full-capture sessions).");
+  if (!checks.some((c) => c.status === "flag")) L.push("- No anomalies flagged.");
+  L.push("");
+}
+
 export function renderMarkdown(p) {
   const L = [];
   const c = p.contact || {};
@@ -368,7 +408,7 @@ export function renderMarkdown(p) {
   L.push(
     `Window: ${p.window.from} → ${p.window.to} · ${p.volume.sessions} sessions · ${p.volume.instructions} instructions · ${p.volume.products} products`,
   );
-  L.push(`Log consistency screen: ${p.authenticity.score == null ? "n/a" : `${p.authenticity.score}/100`} (${p.authenticity.note})`);
+  logConsistency(p.authenticity, L);
   if (p.sources?.length) {
     const src = p.sources
       .map((s) => [

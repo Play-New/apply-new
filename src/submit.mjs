@@ -8,6 +8,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { connectedCounts } from "./agentic-literacy.mjs";
+import { logChecks } from "./profile.mjs";
 
 // Play New intake lives inside the play-new-dashboard at /api/apply on the
 // canonical host. Override via PLAYNEW_INTAKE_URL or --endpoint for staging/local.
@@ -19,7 +20,8 @@ const MAX_ATTACHMENT = 10 * 1024 * 1024;
 // added by hand or by the model, stays on the machine.
 const TOP = ["schema", "generatedAt", "contact", "window", "volume", "sources", "summary", "domains", "projects",
   "otherProjects", "cognitive", "aiRelationship", "agenticLiteracy", "intensity", "distribution", "trajectory",
-  "stackAdopted", "authenticity", "groundedness"];
+  "stackAdopted", "groundedness"];
+const AUTHENTICITY = ["score", "manifestHash", "note"];
 const CONTACT = ["name", "email", "city", "status"];
 // Domain counts come from the model's grouping and cannot be re-derived.
 const DOMAIN = ["label", "note"];
@@ -51,6 +53,10 @@ export function buildPayload(profile) {
   if (!profile.contact?.email) throw new Error("missing contact.email: regenerate the profile with all fields");
   const payload = pick(profile, TOP);
   payload.contact = pick(profile.contact, CONTACT);
+  if ("authenticity" in profile) {
+    payload.authenticity = pick(profile.authenticity, AUTHENTICITY);
+    if (profile.authenticity?.checks) payload.authenticity.checks = logChecks(profile.authenticity);
+  }
   if (profile.connectedTools) payload.connectedTools = connectedCounts(profile.connectedTools);
   if (Array.isArray(profile.domains)) payload.domains = profile.domains.map((d) => pick(d, DOMAIN));
   if (Array.isArray(profile.projects)) {
