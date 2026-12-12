@@ -37,7 +37,7 @@ test("occasional: low active-days ratio + short sessions", () => {
   const sessions = [
     sess("a", "2026-01-01T10:00:00Z", "2026-01-01T10:05:00Z", [3]),
     sess("b", "2026-01-20T10:00:00Z", "2026-01-20T10:05:00Z", [2]),
-    sess("c", "2026-02-15T10:00:00Z", "2026-02-15T10:05:00Z", [4]),
+    sess("c", "2026-01-20T11:00:00Z", "2026-01-20T11:05:00Z", [4]),
   ];
   const i = computeIntensity({ sessions });
   assert.ok(i.activeDaysRatio < 0.1, `ratio ${i.activeDaysRatio}`);

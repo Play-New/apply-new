@@ -117,7 +117,8 @@ test("claude-code adapter: a headless session's compaction summary does not reac
   }
   const got = readClaudeCode(root).compactionSummaries;
   assert.equal(got.length, 1);
-  assert.ok(got[0].startsWith("human:"));
+  assert.equal(got[0].ts, "2026-05-01T10:00:05.000Z");
+  assert.ok(got[0].text.startsWith("human:"));
 });
 
 test("assembleProfile: a history with no human projects earns no verification-heavy tag", () => {

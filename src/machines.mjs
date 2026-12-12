@@ -218,7 +218,12 @@ export function mergeMachines(local, remotes) {
       headless[run.source] = (headless[run.source] ?? 0) + 1;
     }
     for (const [source, ids] of Object.entries(r.subagentIds ?? {})) {
-      subagentIds[source] = [...new Set([...(subagentIds[source] ?? []), ...ids])];
+      const children = new Map((subagentIds[source] ?? []).map((child) => [child.id, child]));
+      for (const child of ids) {
+        const previous = children.get(child.id);
+        children.set(child.id, previous ? { id: child.id, times: [...previous.times, ...child.times] } : child);
+      }
+      subagentIds[source] = [...children.values()];
     }
     redaction.hits += r.redaction?.hits ?? 0;
     redaction.charsRemoved += r.redaction?.charsRemoved ?? 0;

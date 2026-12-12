@@ -142,7 +142,12 @@ export function readClaudeCode(root) {
     }
     const s = sessions.get(sid);
     s.files.add(file);
-    if (subagent) return;
+    if (subagent) {
+      if ((r.type === "user" || r.type === "assistant") && r.message && r.timestamp) {
+        (s.messageTimes ??= []).push(r.timestamp);
+      }
+      return;
+    }
     if (r.version) s.cliVersions.add(r.version);
     if (typeof r.entrypoint === "string" && r.entrypoint.startsWith("sdk-")) s.headless = true;
     if (r.timestamp) {
@@ -178,7 +183,7 @@ export function readClaudeCode(root) {
       if (r.type === "user" && /Your task is to create a detailed summary of the conversation/i.test(rawText)) {
         awaitingSummary.add(sid);
       } else if (r.type === "assistant" && awaitingSummary.has(sid)) {
-        if (textRedacted.length > 200) compactionSummaries.push({ sid, text: textRedacted.slice(0, 3000) });
+        if (textRedacted.length > 200) compactionSummaries.push({ sid, ts: r.timestamp, text: textRedacted.slice(0, 3000) });
         awaitingSummary.delete(sid);
       } else if (r.type === "user") {
         awaitingSummary.delete(sid);
@@ -253,7 +258,7 @@ export function readClaudeCode(root) {
     // A headless run's summary describes the pipeline, not the candidate.
     compactionSummaries: compactionSummaries
       .filter((c) => !sessions.get(c.sid)?.headless)
-      .map((c) => c.text),
+      .map(({ ts, text }) => ({ ts, text })),
     redaction: { hits: redactionHits, charsRemoved: redactedChars },
   };
 }

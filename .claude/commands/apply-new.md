@@ -20,7 +20,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 
    **Other machines.** Many people run agents on more than one computer, for example a laptop and a remote development box. Run `node bin/apply-new.mjs machines`: it lists the computers this one can reach (online Tailscale peers, then hosts in `~/.ssh/config`). Show the list and ask which ones the candidate works on, and the SSH user for each when the list does not show one. Each chosen machine becomes `--machine <user@host>`. Explain in ONE sentence: apply-new is copied to a temporary folder on that machine over SSH, reduces that machine's logs there, and sends back only redacted records; raw logs stay where they are and the folder is removed. Read a machine only after the candidate says yes to it. Skipping is fine: the profile then says it was read from one machine.
 
-   **GitHub.** Ask “May Apply New use your current `gh` login to search pull requests and commits across all visible organizations, including private ones, for the months in your profile?” Explain in one sentence that only GitHub counts go into the narrative input and submission, with no repository names, titles or code. Append `--github` to prepare only on an explicit yes. The choice is saved in `out/github.json` for finalize and submit, including dry runs.
+   **GitHub.** Ask “May Apply New use your current `gh` login to search pull requests and commits across all visible organizations, including private ones, for the UTC dates in your 28-day profile?” Explain in one sentence that only GitHub counts go into the narrative input and submission, with no repository names, titles or code. Append `--github` to prepare only on an explicit yes. The choice is saved in `out/github.json` for finalize and submit, including dry runs.
 
 2. **Run prepare.** Execute, substituting collected fields:
    ```
@@ -60,6 +60,8 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
      ]
    }
    ```
+
+   Every count covers the last 28 days. Compare the first 14 days with the last 14. Weekly continuity means activity in at least two of the four weeks.
 
    You may cite `connectedTools` counts in `agentic_literacy`. You may name the public executables in `connectedTools.cli` when citing their logged shell calls. Never infer success or service activity from these counts. Report MCP calls as attempts, with reads and writes inferred from action names. Count custom calls only in aggregate. For GitHub, `reviewed` covers PRs created in the window and reviewed at any time. `agentCoauthored` counts commit messages matching a co-author phrase. Never infer that all GitHub activity involved coding agents.
 
@@ -106,7 +108,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 9. **Tell them how to share or submit, when ready.** Do NOT submit yourself. Say:
    > "To share the report with someone, send only `out/profile.share.md`. Keep `out/profile.md` and `out/candidate.json` private."
    >
-   > "When you're ready to submit it to Play New, close this session and run `node bin/apply-new.mjs submit --yes` from this folder. The profile stays on your machine until you send it. You can also keep it just for yourself. To see exactly what would be sent first — repository names already stripped — run `node bin/apply-new.mjs submit --dry-run`: it writes `out/payload-preview.json` and sends nothing to Play New. If you opted into GitHub, the preview repeats those searches."
+   > "When you're ready to submit it to Play New, close this session and run `node bin/apply-new.mjs submit --yes` from this folder. The profile stays on your machine until you send it. You can also keep it just for yourself. To see exactly what would be sent first — repository names already stripped — run `node bin/apply-new.mjs submit --dry-run`: it writes `out/payload-preview.json` and sends nothing to Play New. If you opted into GitHub, the preview repeats those searches. If more than 48 hours have passed since preparation, regenerate before previewing or submitting."
 
    (If the candidate prefers the shorter `apply-new submit --yes`, they can `npm link` once from the repo — but `node bin/apply-new.mjs` works without any setup.)
 

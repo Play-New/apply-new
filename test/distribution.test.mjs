@@ -38,8 +38,12 @@ test("few products with few sessions is not portfolio", () => {
   assert.equal(d.shape, "balanced");
 });
 
-test("multi-month share counts products spanning more than one month", () => {
-  const d = computeDistribution([proj(5, "2026-04", "2026-06"), proj(5, "2026-05", "2026-05")]);
-  assert.equal(d.multiMonthProducts, 1);
-  assert.equal(d.multiMonthShare, 0.5);
+test("weekly continuity uses weeks from the window start and includes the end in week four", () => {
+  const window = { from: "2026-04-29T12:00:00.000Z", to: "2026-05-27T12:00:00.000Z", days: 28 };
+  const at = (hours) => Date.parse(window.from) + hours * 3600000;
+  const projects = [[0, 72], [167, 168], [504, 672]].map(([start, end]) =>
+    ({ sessions: 2, firstTs: at(start), lastTs: at(end) }));
+  const d = computeDistribution(projects, window);
+  assert.equal(d.multiWeekProducts, 1);
+  assert.equal(d.multiWeekShare, 0.33);
 });

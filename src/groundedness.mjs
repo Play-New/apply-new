@@ -124,7 +124,7 @@ function collectSupportPool(profile) {
   // anywhere (one delegation, median 1 session/day) equals the "100%" anchor
   // value 1.0, a 0 equals "0%" — so any such profile silently grounded any
   // fabricated percentage. Only share/rate-typed fields (activeDaysRatio,
-  // top3Share, multiMonthShare, percent-format trajectory shifts) may support
+  // top3Share, multiWeekShare, percent-format trajectory shifts) may support
   // a percent claim.
   const ratios = new Set();
   const periods = new Set();
@@ -167,8 +167,9 @@ function collectSupportPool(profile) {
     addNumber(s.headless);
     addNumber(s.subagentSessions);
   }
-  addText(profile?.window?.from);
-  addText(profile?.window?.to);
+  addNumber(profile?.window?.days);
+  addText(profile?.window?.from?.slice(0, 10));
+  addText(profile?.window?.to?.slice(0, 10));
 
   // Per project structured facts
   for (const { delegated, automations } of [...(profile?.projects ?? []), ...(profile?.otherProjects ?? [])]) {
@@ -253,11 +254,12 @@ function collectSupportPool(profile) {
   if (dist) {
     addNumber(dist.meanSessionsPerProduct);
     addNumber(dist.medianSessionsPerProduct);
-    addNumber(dist.multiMonthProducts);
+    addNumber(dist.multiWeekProducts ?? dist.multiMonthProducts);
     addRatio(dist.top3Share);
     addNumber(Math.round(dist.top3Share * 100));
-    addRatio(dist.multiMonthShare);
-    addNumber(Math.round(dist.multiMonthShare * 100));
+    const share = dist.multiWeekShare ?? dist.multiMonthShare;
+    addRatio(share);
+    addNumber(Math.round(share * 100));
   }
 
   // Trajectory numbers. Percent-format shifts (delegation rate, verification

@@ -264,6 +264,7 @@ export function readPi(root) {
 
     const session = {
       source: "pi",
+      files: [relPath],
       sessionId: sessionIdFromFilename(path),
       projectLabel: "project-unknown",
       cwdRedacted: "",
@@ -352,7 +353,7 @@ export function readPi(root) {
           redactionHits += countRedactions(summary);
           const redacted = redactText(summary);
           redactedChars += summary.length - redacted.length;
-          if (redacted.length > COMPACTION_MIN_LEN) compactionSummaries.push(redacted.slice(0, COMPACTION_MAX_LEN));
+          if (redacted.length > COMPACTION_MIN_LEN) compactionSummaries.push({ ts: r.timestamp, text: redacted.slice(0, COMPACTION_MAX_LEN) });
           if (typeof r.timestamp === "string") stampSessionTs(r.timestamp);
           break;
         }

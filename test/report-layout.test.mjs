@@ -50,7 +50,7 @@ test("the summary and narrative lead, with the method and full inventory last", 
   const p = report();
   for (const shareable of [false, true]) {
     const md = renderMarkdown(p, { shareable });
-    inOrder(md, "# Agentic profile — X", "employed", "Product window", "Machines read: 2", p.summary,
+    inOrder(md, "# Agentic profile — X", "employed", "Window:", "Machines read: 2", p.summary,
       "## Key numbers", "## How they use coding agents", "Delegates reviews.", "### Orchestration",
       "### Primitives", "### Customization", "### Connected tools", "### Prompting", "Asks questions.", "40% directing",
       "## Representative projects", "### Project 1 · feature work, orchestrated\n", p.projects[0].domain,

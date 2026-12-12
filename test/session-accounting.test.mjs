@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { mergeMachines } from "../src/machines.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { assembleProfile, renderMarkdown, summarizeSources } from "../src/profile.mjs";
+import { fixedWindow } from "../src/window.mjs";
 import { rebuildFromLogs } from "../src/rebuild.mjs";
 import { buildPayload } from "../src/submit.mjs";
 import { assessAgainstLogs, assessStructure } from "../src/consistency.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
+
+const window = fixedWindow(Date.parse("2026-02-02T00:00:00Z"));
 
 const session = (sessionId, cwdRedacted, source = "codex") => {
   const ts = "2026-02-01T10:00:00Z";
@@ -21,7 +24,9 @@ function logs() {
   const synced = session("a", "/tmp/toy");
   return mergeMachines({
     sessions: [synced, session("b", "/home/toy/tmp/blocks")],
-    headless: { codex: 7 }, subagentIds: { pi: ["child"] },
+    headless: { codex: 7 }, headlessRuns: Array.from({ length: 7 }, () => ({
+      source: "codex", from: window.from, to: window.to,
+    })), subagentIds: { pi: [{ id: "child", times: [Date.parse(window.from)] }] },
   }, [
     { sessions: [synced, session("c", "/private/tmp/toy"), session("d", "", "pi")] },
     { sessions: [session("e", "/var/folders/toy", "pi"), session("f", "/private/var/folders/toy", "pi")] },
@@ -45,19 +50,19 @@ test("every session read after machine deduplication is attributed or explained 
 
 test("a temporary working folder alone explains the full gap, using the digest's raw path first", () => {
   const parsed = { sessions: [{ ...session("a", "/toy"), cwdRaw: "/tmp/toy", messages: [] }] };
-  const p = assembleProfile({ projects: buildDigest(parsed).projects, sources: summarizeSources(parsed) });
+  const p = assembleProfile({ window, projects: buildDigest(parsed).projects, sources: summarizeSources(parsed) });
   assert.equal(p.volume.sessions, 0);
   assert.equal(p.volume.sessions + (p.volume.unattributed?.total ?? 0), p.sources[0].sessions);
   assert.deepEqual(p.sources[0].unattributed, skipped(1));
   assert.deepEqual(assessStructure(p).issues, []);
   const md = renderMarkdown(p);
-  assert.match(md, /Product window: n\/a → n\/a/);
+  assert.match(md, /Window: 2026-01-05 → 2026-02-02 \(28 days\)/);
   assert.match(md, /1 session read, 0 attributed to products, 1 unattributed/);
   assert.doesNotMatch(md, /all 1 sessions|\/tmp\/toy/);
 });
 
 test("submit rebuilds the split from logs and sends counts without folders", () => {
-  const edited = { contact: { email: "toy@example.invalid" }, volume: { sessionsRead: 99, unattributed: skipped(99) },
+  const edited = { window, contact: { email: "toy@example.invalid" }, volume: { sessionsRead: 99, unattributed: skipped(99) },
     sources: [{ source: "pi", sessions: 99, attributed: 99, unattributed: skipped(99) }] };
   const payload = buildPayload(rebuildFromLogs(edited, logs(), { tz: "UTC" }));
   assert.equal(payload.volume.sessionsRead, 6);
@@ -69,7 +74,7 @@ test("submit rebuilds the split from logs and sends counts without folders", () 
 });
 
 test("Markdown explains the split and identifies the sessions behind each lens", () => {
-  const md = renderMarkdown(rebuildFromLogs({}, logs(), { tz: "UTC" }));
+  const md = renderMarkdown(rebuildFromLogs({ window }, logs(), { tz: "UTC" }));
   assert.match(md, /\| codex \| structural \| 3 \| 1 \| 2 \| 7 \| — \|/);
   assert.match(md, /\| pi \| structural \| 3 \| 1 \| 2 \| — \| 1 \|/);
   assert.match(md, /6 sessions read, 2 attributed to products, 4 unattributed \(4 in temporary folders\)/);

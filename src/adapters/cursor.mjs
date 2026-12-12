@@ -561,6 +561,7 @@ export function readCursor(root = defaultCursorRoot()) {
   for (const { hexDir, uuidDir, dbPath } of discovered) {
     try {
       const { session, file } = readSession(dbPath, hexDir, uuidDir, sqlite, acc);
+      session.files = [file.relPath];
       sessions.push(session);
       files.push(file);
     } catch {

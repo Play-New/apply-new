@@ -1,6 +1,7 @@
 // Submit sends numbers from code, never from the file: the profile is rebuilt
 // from the logs as they are now, keeping only what the candidate authored —
 // the prose, the choice of representative projects and the artifacts.
+import { windowParsed } from "./window.mjs";
 import { computeFingerprint } from "./fingerprint.mjs";
 import { computeForensics } from "./forensics.mjs";
 import { buildDigest } from "./digest.mjs";
@@ -29,6 +30,7 @@ function proseOf(profile) {
 }
 
 export function rebuildFromLogs(profile, parsed, { tz, github }) {
+  parsed = windowParsed(parsed, profile.window);
   const rows = new Map((profile.projects ?? []).filter((p) => p.repoLabel).map((p) => [p.repoLabel, p]));
   const taken = new Set();
   const projects = buildDigest(parsed).projects.map((p) => {
@@ -43,6 +45,7 @@ export function rebuildFromLogs(profile, parsed, { tz, github }) {
   });
   const fingerprint = computeFingerprint(parsed, { tz });
   const args = {
+    window: parsed.window,
     contact: profile.contact,
     projects,
     narrative,
@@ -53,7 +56,7 @@ export function rebuildFromLogs(profile, parsed, { tz, github }) {
     aiRelationship: computeAiRelationship(parsed),
     ...computeAgentUsage(parsed, github),
     intensity: computeIntensity(parsed, { tz }),
-    distribution: computeDistribution(projects),
+    distribution: computeDistribution(projects, parsed.window),
     sources: summarizeSources(parsed),
     machines: parsed.machines,
   };

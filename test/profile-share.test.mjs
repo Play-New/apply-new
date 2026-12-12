@@ -40,7 +40,7 @@ for (const command of ["generate", "finalize"]) {
     }
     writeFileSync(join(dir, "story.json"), JSON.stringify(narrative));
     const run = (sub) => execFileSync(process.execPath, [
-      bin, sub, "--root", "logs", "--top", "1", "--narrative-file", "story.json",
+      "--import", "data:text/javascript,Date.now=()=>Date.parse('2025-03-02T00:00:00Z')", bin, sub, "--root", "logs", "--top", "1", "--narrative-file", "story.json",
       "--no-opencode", "--no-codex", "--no-pi", "--no-cursor", "--no-kimi", "--no-antigravity", "--no-gemini",
       "--name", "Quillix", "--email", "ink@example.invalid", "--city", "Thornvale", "--status", "looking",
     ], { cwd: dir, timeout: 15000, stdio: "pipe", env: { ...process.env, HOME: dir, USERPROFILE: dir, ANTHROPIC_API_KEY: "" } });

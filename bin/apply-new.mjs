@@ -39,14 +39,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { readClaudeCode } from "../src/adapters/claude-code.mjs";
+import { fixedWindow, windowParsed } from "../src/window.mjs";
 import { readAllSources } from "../src/sources.mjs";
 import { computeFingerprint } from "../src/fingerprint.mjs";
 import { computeForensics } from "../src/forensics.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { enrichRepo, describeContextGaps } from "../src/enrich.mjs";
 import { generateNarrative, narrativeInputFor, selectionDrift } from "../src/profile-llm.mjs";
-import { profileWindow, selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure, retentionNotice } from "../src/profile.mjs";
+import { selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure, retentionNotice } from "../src/profile.mjs";
 import { buildContact } from "../src/contact.mjs";
 import { submitProfile, buildPayload, readAttachment } from "../src/submit.mjs";
 import { buildTrajectory } from "../src/trajectory.mjs";
@@ -179,12 +179,17 @@ async function loadProfileInputs(out) {
   if (flag("project")) root = join(root, flag("project"));
   if (!existsSync(root)) { console.error(`No logs at ${root}.`); process.exit(1); }
 
+  const save = sub === "prepare" || sub === "generate";
+  const file = join(out, "window.json");
+  if (!save && !existsSync(file)) throw new Error("Missing out/window.json. Run apply-new prepare again.");
+  const window = save ? fixedWindow() : JSON.parse(readFileSync(file, "utf8"));
+  if (save) writeFileSync(file, JSON.stringify(window, null, 2) + "\n");
+
   console.log(`[1/5] Reading ${root} ...`);
   // Sources: claude-code is always read; opencode is folded in unless
   // --no-opencode says otherwise. --opencode-json forces the JSON backend
   // over the default sqlite (more complete but slower on huge logs).
-  const parsed = await withMachines(readForReport(root),
-    machineTargets(out, { save: sub === "prepare" || sub === "generate" }));
+  const parsed = windowParsed(await withMachines(readForReport(root), machineTargets(out, { save })), window);
   console.log(`      claude-code: ${parsed.sessions.filter(s => s.source === "claude-code").length} sessions`);
   for (const [source, n] of Object.entries(parsed.headless ?? {})) {
     console.log(`      ${source}: ${n} headless runs set aside (started by code: Agent SDK, claude -p, codex exec; not counted as sessions)`);
@@ -234,10 +239,10 @@ async function loadProfileInputs(out) {
   if (contextGap) console.error(`      note: ${contextGap}`);
   const trajectory = buildTrajectory(parsed);
   const aiRelationship = computeAiRelationship(parsed);
-  const github = githubEnabled(out) ? await readGitHub(profileWindow(projects)) : null;
+  const github = githubEnabled(out) ? await readGitHub(window) : null;
   const { agenticLiteracy, connectedTools } = computeAgentUsage(parsed, github);
   const intensity = computeIntensity(parsed, { tz });
-  const distribution = computeDistribution(projects);
+  const distribution = computeDistribution(projects, window);
   const machines = parsed.machines;
   return { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines, out };
 }
@@ -303,6 +308,7 @@ async function cmdGenerate() {
   console.log(`[5/5] Assembling and saving ...\n`);
   writeProfile(out, assembleWithGroundedness({
     contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines,
+    window: parsed.window,
     shortRetentionMachines: parsed.shortRetentionMachines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
@@ -370,6 +376,7 @@ async function cmdFinalize() {
   const { narrative } = await generateNarrative(selected, enrichments, { overrideFile: narrativeFile, ...narrativeArgs });
   writeProfile(out, assembleWithGroundedness({
     contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines,
+    window: parsed.window,
     shortRetentionMachines: parsed.shortRetentionMachines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
@@ -388,6 +395,11 @@ async function cmdSubmit() {
     process.exit(2);
   }
   const profile = JSON.parse(readFileSync(profilePath, "utf8"));
+  const regenerate = "Regenerate the profile (apply-new generate). The oldest days of the window may have been deleted.";
+  if (submitBlockers({ profile })[0]?.kind === "regenerate") {
+    console.error(regenerate);
+    process.exit(2);
+  }
   const c = profile.contact || {};
   // Re-derive from the SAME source mix the profile was generated from (see
   // sourceFlags()'s comment for why this must never drift), whichever roots
@@ -395,7 +407,8 @@ async function cmdSubmit() {
   let root = flag("root", join(homedir(), ".claude", "projects"));
   if (flag("project")) root = join(root, flag("project"));
   const out = outDir();
-  const parsed = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }), machineTargets(out, { save: false }));
+  const merged = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }), machineTargets(out, { save: false }));
+  const parsed = windowParsed(merged, profile.window);
   const sessionsRead = parsed.sessions.length;
   const tz = profile.intensity?.timezone || DEFAULT_TZ;
   // What leaves: the file's prose, project choice and artifacts over numbers
@@ -444,8 +457,10 @@ async function cmdSubmit() {
     const digest = buildDigest(parsed);
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
-    const intensity = computeIntensity(parsed, { tz });
-    const logs = assessAgainstLogs(profile, digest.projects, { sources: outgoing.sources, connectedTools: outgoing.connectedTools, intensity, headless: parsed.headless, subagentIds: parsed.subagentIds });
+    const logs = assessAgainstLogs(profile, digest.projects, {
+      sources: outgoing.sources, connectedTools: outgoing.connectedTools, intensity: outgoing.intensity,
+      headless: parsed.headless, subagentIds: parsed.subagentIds,
+    });
     issues.push(...logs.issues);
     excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);
@@ -472,10 +487,12 @@ async function cmdSubmit() {
     console.log(`  structured data is internally consistent and matches your logs`);
   }
 
-  const blockers = submitBlockers({ issues, groundedness: g, sessions: sessionsRead });
+  const blockers = submitBlockers({ profile, issues, groundedness: g, sessions: sessionsRead });
   const printBlockers = () => {
     for (const b of blockers) {
-      if (b.kind === "no-logs") {
+      if (b.kind === "regenerate") {
+        console.error(regenerate);
+      } else if (b.kind === "no-logs") {
         console.error(`\nNo logs found to verify the profile against. Submission blocked.`);
         console.error(`Run submit on the machine that generated the profile, with the same source flags.`);
       } else if (b.kind === "consistency") {

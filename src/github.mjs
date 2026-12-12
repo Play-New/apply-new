@@ -1,9 +1,9 @@
+import { validWindow } from "./window.mjs";
 import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
 // One search counts a commit once even if it credits two agents, within five ORs.
 const AGENTS = ["Claude", "Codex", "Cursor", "Gemini", "Copilot", "opencode"];
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const NETWORK_CODES = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENOTFOUND", "EAI_AGAIN"]);
 const NETWORK = /dial tcp|no such host|network is unreachable|connection (?:reset|refused|timed out)|i\/o timeout|TLS handshake timeout|context deadline exceeded|error connecting to|unexpected EOF/i;
 
@@ -60,18 +60,13 @@ async function search(run, endpoint, query, wait) {
   }
 }
 
-export async function readGitHub(window, { run = spawnSync } = {}) {
+export async function readGitHub(window, { run = spawnSync, pause = sleep } = {}) {
   const skip = (reason) => {
     console.error(`Skipping GitHub: ${reason}.`);
     return null;
   };
-  const { from, to } = window ?? {};
-  if (typeof from !== "string" || typeof to !== "string" || !MONTH.test(from) || !MONTH.test(to) || from > to) {
-    return skip("invalid or empty profile window");
-  }
-  const [year, month] = to.split("-").map(Number);
-  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const range = `${from}-01..${to}-${last}`;
+  if (!validWindow(window)) return skip("invalid or empty profile window");
+  const range = `${window.from.slice(0, 10)}..${window.to.slice(0, 10)}`;
   const opened = `is:pr author:@me created:${range}`;
   const commits = `author:@me author-date:${range}`;
   const trailers = AGENTS.map((name) => `"Co-authored-by: ${name}"`).join(" OR ");
@@ -80,7 +75,7 @@ export async function readGitHub(window, { run = spawnSync } = {}) {
     if (seconds > remaining) return false;
     remaining -= seconds;
     if (rateLimited) console.error(`GitHub rate limit. Waiting ${seconds} seconds before retrying.`);
-    await sleep(seconds * 1000);
+    await pause(seconds * 1000);
     return true;
   };
   const counts = {};

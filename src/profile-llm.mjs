@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 const MODEL = "claude-opus-4-7";
 
 const SYSTEM = `You write a candidate's work profile from the logs of their activity with AI development tools.
+Every count covers the last 28 days.
 
 HARD RULES:
 - NO proper names: no companies, clients, people, products, brands, or repositories. Describe each project ONLY by abstract domain and context (e.g. "talent and campaigns management platform", not the actual product name). Exception: the agent CLI names in the orchestration data (e.g. Claude Code, opencode, codex, aider) are tools, not client brands — you may name them when citing the per-CLI split.
@@ -29,13 +30,13 @@ The optional delegated block counts headless runs, git commit invocations, wheth
 
 Each automation in the optional automations block is a scheduled agent the person built, and you must never infer what it does.
 
-You also receive a TRAJECTORY block (what changed over the window) with: behavioral shifts (numbers, early vs late half), topic clusters from web research, new vocabulary adopted late, principles the candidate added to their own CLAUDE.md / README diffs, and compaction summaries the model wrote about earlier sessions.
+The optional TRAJECTORY block compares behavior in the first 14 days with behavior in the last 14 days.
 
 For the trajectory narrative, focus on STRATEGIC AND CULTURAL change, NOT on stack adopted (the stack is rendered separately). Think: how their way of working evolved, what they came to value, the mental models they took on. Cite the numbers when they back a claim. Stay evidence-based.
 
 You may also receive a PRACTICE_INTENSITY block with active-days ratio, median sessions per active day, median session depth, longest streak, peak day, and pre-classified cadence/sessionShape strings. Write 1-2 sentences in intensity.narrative describing how deeply Claude is embedded in the candidate's workflow (e.g. "daily driver with frequent multi-day streaks", "occasional, short bursts on specific tasks"). Evidence-based, no labels.
 
-You may also receive a WORK_DISTRIBUTION block: products, sessions, mean/median sessions per product, top-3 concentration share, multi-month product share, and a pre-classified shape (portfolio / balanced / deep focus). Write 1-2 sentences in distribution.narrative on how this person spreads their work: many products each touched briefly (portfolio steering, direction across fronts) vs few products returned to repeatedly (sustained building, continuity). Say what this implies about how they engage. Neither pole is better; no judgement. The summary should also reflect this breadth-vs-depth shape in one clause.
+You may also receive a WORK_DISTRIBUTION block: products, sessions, mean/median sessions per product, top-3 concentration share, share of products active in at least two of the four weeks, and a pre-classified shape (portfolio / balanced / deep focus). Write 1-2 sentences in distribution.narrative on how this person spreads their work: many products each touched briefly (portfolio steering, direction across fronts) vs few products returned to repeatedly (sustained building, continuity). Say what this implies about how they engage. Neither pole is better; no judgement. The summary should also reflect this breadth-vs-depth shape in one clause.
 
 You may also receive a DOMAIN_EVIDENCE array covering products with personal sessions, each with: type tags, sessions, span, stack, code areas, web-search topics. From it, derive 3-5 aggregate DOMAINS — the fields of work this person operates in (e.g. "talent and creator operations", "business intelligence and finance ops", "agentic platforms and tooling", "nonprofit / civic"). For each domain output: label (abstract, NO proper names), products (how many products fall in it), sessions (their summed sessions), note (optional, 1 short clause of evidence). Every product should be assigned to exactly one domain; products + sessions across domains must not exceed the totals. The summary must say WHAT this person works on (the top domains) as well as how they work.
 

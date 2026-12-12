@@ -9,9 +9,12 @@ import { computeAgenticLiteracy } from "../src/agentic-literacy.mjs";
 import { assembleProfile, renderMarkdown, summarizeSources } from "../src/profile.mjs";
 import { assessAgainstLogs, assessStructure } from "../src/consistency.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
+import { fixedWindow, windowParsed } from "../src/window.mjs";
 import { rebuildFromLogs } from "../src/rebuild.mjs";
 import { buildPayload } from "../src/submit.mjs";
 import { exportStream, readExport, mergeMachines } from "../src/machines.mjs";
+
+const window = fixedWindow(Date.parse("2026-03-03T00:00:00Z"));
 
 const timestamp = "2026-03-01T10:00:00Z";
 const review = { subagent: "review" };
@@ -131,16 +134,37 @@ test("kimi counts each linked wire once, without child prompts or an invented ma
   assert.equal(summarizeSources(parsed)[0].subagentSessions, 2);
 });
 
+test("only sub-agents with a message in the window count after a machine export", async (t) => {
+  const f = fixture(t);
+  f.codex("sprig", review);
+  for (const [id, times] of [["leaf", [window.from]], ["bud", ["2025-01-01", "2027-01-01"]], ["stem", []]]) {
+    const dir = `kimi/wd_fern/session_${id}`;
+    f.write(`${dir}/state.json`, { agents: { worker: { parentAgentId: "main" } } });
+    f.write(`${dir}/agents/worker/wire.jsonl`, ...times.map((ts) => ({
+      type: "context.append_message", time: Date.parse(ts), message: { role: "user", content: "private-petal" },
+    })));
+  }
+  const stream = new PassThrough();
+  const exported = readExport(stream);
+  await exportStream(f.read(), stream);
+  const remote = await exported;
+  assert.doesNotMatch(JSON.stringify(remote), /private-petal|sprig/);
+  const merged = mergeMachines({ sessions: [] }, [remote, remote]);
+  assert.equal(merged.subagentIds.kimi.length, 3);
+  assert.deepEqual(summarizeSources(windowParsed(merged, window)).map((s) => [s.source, s.subagentSessions]),
+    [["codex", 1], ["kimi", 1]]);
+});
+
 test("submit rebuilds optional sub-agent counts per source and in total, and Markdown shows both", (t) => {
   const f = fixture(t);
   f.codex("root", "cli");
-  const clean = rebuildFromLogs({}, f.read(), { tz: "UTC" });
+  const clean = rebuildFromLogs({ window }, f.read(), { tz: "UTC" });
   assert.ok(!("subagentSessions" in clean.volume));
   assert.ok(!("subagentSessions" in clean.sources[0]));
   f.codex("child", spawn);
   f.codex("guardian", review);
-  f.write("claude/worker.jsonl", { sessionId: "worker", isSidechain: true, type: "user", message: { content: "toy" } });
-  const edited = { contact: { email: "toy@example.invalid" }, volume: { subagentSessions: 88 }, sources: [{ source: "codex", subagentSessions: 88 }] };
+  f.write("claude/worker.jsonl", { sessionId: "worker", timestamp, isSidechain: true, type: "user", message: { content: "toy" } });
+  const edited = { window, contact: { email: "toy@example.invalid" }, volume: { subagentSessions: 88 }, sources: [{ source: "codex", subagentSessions: 88 }] };
   const p = rebuildFromLogs(edited, f.read(), { tz: "UTC" });
   assert.equal(p.volume.subagentSessions, 3);
   assert.deepEqual(p.sources.map((s) => [s.source, s.sessions, s.subagentSessions]), [["codex", 1, 2], ["claude-code", 0, 1]]);

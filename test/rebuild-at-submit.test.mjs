@@ -6,8 +6,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { readClaudeCode } from "../src/adapters/claude-code.mjs";
+import { fixedWindow } from "../src/window.mjs";
 import { rebuildFromLogs } from "../src/rebuild.mjs";
 import { buildPayload } from "../src/submit.mjs";
+
+const window = fixedWindow(Date.parse("2026-05-02T00:00:00Z"));
 
 const base = mkdtempSync(join(import.meta.dirname, ".tmp-rebuild-"));
 test.after(() => rmSync(base, { recursive: true, force: true }));
@@ -27,7 +30,7 @@ writeFileSync(join(logs, "s1.jsonl"), [
 const parsed = readClaudeCode(join(base, "logs"));
 
 test("numbers come from the logs; prose, choice and artifacts from the file", () => {
-  const honest = rebuildFromLogs({ contact: { name: "X", email: "x@example.com", city: "Milano", status: "looking" }, projects: [{ id: "p1", repoLabel: "acme" }] }, parsed, { tz: "UTC" });
+  const honest = rebuildFromLogs({ window, contact: { name: "X", email: "x@example.com", city: "Milano", status: "looking" }, projects: [{ id: "p1", repoLabel: "acme" }] }, parsed, { tz: "UTC" });
   const edited = structuredClone(honest);
   edited.projects[0].landing.commits = 400;
   edited.projects[0].did = "Built the login flow.";
@@ -51,7 +54,7 @@ test("numbers come from the logs; prose, choice and artifacts from the file", ()
 
 test("submit rebuilds the log checks and score even after a profile edit", () => {
   const edited = {
-    contact: { email: "sample@example.invalid" },
+    window, contact: { email: "sample@example.invalid" },
     authenticity: { score: 100, checks: [{ id: "malformed_lines", status: "pass" }] },
   };
   const logs = { ...parsed, files: parsed.files.map((file) => ({ ...file, malformed: 1 })) };
