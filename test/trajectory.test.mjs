@@ -20,36 +20,30 @@ function assistant(ts, tools = []) {
   return { role: "assistant", ts, textRedacted: "", toolUses: tools.map((n, i) => ({ id: `t${i}`, name: n, path: "", cmd: "", q: "" })), toolResults: [], usage: null };
 }
 
+const WINDOW = fixedWindow(Date.parse("2026-05-11T00:00:00Z"));
+const LONG_PROMPT = "Explore the codebase thoroughly. Read the API routes, the data model, the migrations. Identify any inconsistencies, dead code, missing validation. Produce a numbered checklist of fixes with file paths and line numbers, then propose an execution plan that splits into parallel sub-tasks.";
+
+// Days after 2026-04-13: the window midpoint is 2026-04-27T00:00Z, so days
+// 1..13 land in the early half and days 15..27 in the late half.
+function overHalf(prefix, count, firstDay, lastDay, text, tools) {
+  const out = [];
+  const span = lastDay - firstDay;
+  for (let i = 0; i < count; i++) {
+    const day = firstDay + Math.floor((i * span) / Math.max(count - 1, 1));
+    const ts = new Date(Date.UTC(2026, 3, 13 + day, 10, 0, 0)).toISOString();
+    out.push(session(`${prefix}${i}`, [ts], [user(text, ts), assistant(ts, tools)]));
+  }
+  return out;
+}
+
 test("shifts detect a real change in prompt length and delegation", () => {
   const parsed = {
-    window: fixedWindow(Date.parse("2026-05-11T00:00:00Z")),
+    window: WINDOW,
     sessions: [
-      // EARLY half: short prompts, no Task delegation
-      session("e1", ["2026-04-14T10:00:00Z", "2026-04-14T10:01:00Z"], [
-        user("ok fix this", "2026-04-14T10:00:00Z"),
-        assistant("2026-04-14T10:01:00Z", ["Edit"]),
-      ]),
-      session("e2", ["2026-04-20T10:00:00Z", "2026-04-20T10:01:00Z"], [
-        user("change name", "2026-04-20T10:00:00Z"),
-        assistant("2026-04-20T10:01:00Z", ["Edit"]),
-      ]),
-      session("e3", ["2026-04-23T10:00:00Z", "2026-04-23T10:01:00Z"], [
-        user("now this", "2026-04-23T10:00:00Z"),
-        assistant("2026-04-23T10:01:00Z", ["Edit"]),
-      ]),
-      // LATE half: longer structured prompts, Task delegation
-      session("l1", ["2026-04-27T10:00:00Z", "2026-04-27T10:01:00Z"], [
-        user("Explore the codebase thoroughly. Read the API routes, the data model, the migrations. Identify any inconsistencies, dead code, missing validation. Produce a numbered checklist of fixes with file paths and line numbers, then propose an execution plan that splits into parallel sub-tasks.", "2026-04-27T10:00:00Z"),
-        assistant("2026-04-27T10:01:00Z", ["Task", "Read"]),
-      ]),
-      session("l2", ["2026-04-29T10:00:00Z", "2026-04-29T10:01:00Z"], [
-        user("Read the schema in full. Then explore every API route and verify input validation. Produce a checklist with file paths, line numbers, and acceptance criteria. Split into delegable sub-tasks.", "2026-04-29T10:00:00Z"),
-        assistant("2026-04-29T10:01:00Z", ["Task", "Read"]),
-      ]),
-      session("l3", ["2026-05-01T10:00:00Z", "2026-05-01T10:01:00Z"], [
-        user("Decompose this into parallel sub-agents. Each should produce a structured plan with file paths, criteria, and verification steps before any modification.", "2026-05-01T10:00:00Z"),
-        assistant("2026-05-01T10:01:00Z", ["Task"]),
-      ]),
+      // EARLY half: short prompts, no Task delegation.
+      ...overHalf("e", 15, 1, 13, "ok fix this", ["Edit"]),
+      // LATE half: longer structured prompts, Task delegation.
+      ...overHalf("l", 15, 15, 27, LONG_PROMPT, ["Task", "Read"]),
     ],
   };
   const t = buildTrajectory(parsed);
@@ -61,16 +55,51 @@ test("shifts detect a real change in prompt length and delegation", () => {
   assert.equal(delegation.dir, "up");
 });
 
+test("a split is reported only when each half clears the session floor", () => {
+  const t = buildTrajectory({
+    window: WINDOW,
+    sessions: [
+      ...overHalf("e", 4, 1, 13, "ok fix this", ["Edit"]),
+      ...overHalf("l", 158, 15, 27, LONG_PROMPT, ["Task"]),
+    ],
+  });
+  assert.equal(t.shifts.available, false, "4:158 split must not report direction");
+  assert.equal(t.shifts.deltas, undefined);
+  assert.equal(t.shifts.early.sessions, 4);
+  assert.equal(t.shifts.late.sessions, 158);
+  assert.match(t.shifts.reason, /early half/);
+});
+
+test("a thin late half is refused the same way as a thin early half", () => {
+  const t = buildTrajectory({
+    window: WINDOW,
+    sessions: [
+      ...overHalf("e", 158, 1, 13, "ok fix this", ["Edit"]),
+      ...overHalf("l", 4, 15, 27, LONG_PROMPT, ["Task"]),
+    ],
+  });
+  assert.equal(t.shifts.available, false);
+  assert.equal(t.shifts.deltas, undefined);
+  assert.equal(t.shifts.early.sessions, 158);
+  assert.equal(t.shifts.late.sessions, 4);
+  assert.match(t.shifts.reason, /late half/);
+});
+
+test("fewer than four sessions keeps the original empty shape", () => {
+  const t = buildTrajectory({
+    window: WINDOW,
+    sessions: overHalf("e", 3, 1, 13, "ok fix this", ["Edit"]),
+  });
+  assert.deepEqual(t.shifts, { available: false });
+});
+
 test("system-injected compaction prompts are excluded from prompt-length metrics", () => {
   const longSummary = "Your task is to create a detailed summary of the conversation so far " + "words ".repeat(500);
+  const early = overHalf("e", 15, 1, 13, "fix it", ["Edit"]);
+  early[0] = session("e-summary", ["2026-04-14T10:00:00Z"], [user(longSummary, "2026-04-14T10:00:00Z")]);
   const parsed = {
-    window: fixedWindow(Date.parse("2026-05-11T00:00:00Z")),
-    sessions: [
-      session("a", ["2026-04-14T10:00:00Z"], [user(longSummary, "2026-04-14T10:00:00Z")]),
-      session("b", ["2026-04-15T10:00:00Z"], [user("fix it", "2026-04-15T10:00:00Z")]),
-      session("c", ["2026-05-01T10:00:00Z"], [user("explore the codebase", "2026-05-01T10:00:00Z")]),
-      session("d", ["2026-05-02T10:00:00Z"], [user("now refactor this carefully", "2026-05-02T10:00:00Z")]),
-    ],
+    window: WINDOW,
+    sessions: [...early, ...overHalf("l", 15, 15, 27, "explore the codebase", ["Read"])],
   };
   const t = buildTrajectory(parsed);
   // If the compaction prompt had leaked in, "early median" would be hundreds.
