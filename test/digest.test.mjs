@@ -223,3 +223,20 @@ test("null spans render as n/a, not null→null", () => {
   assert.ok(!md.includes("null→null"));
   assert.ok(!md.includes("1970-01"));
 });
+
+test("a project knows whether it sits in a git repository", async () => {
+  const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  // Under test/: the digest skips system temp folders as ephemeral.
+  const base = mkdtempSync(join(import.meta.dirname, ".tmp-repo-flag-"));
+  try {
+    mkdirSync(join(base, "app", ".git"), { recursive: true });
+    const sess = (cwd, i) => ({ source: "claude-code", sessionId: `s${i}`, cwdRaw: cwd, cwdRedacted: cwd, messages: [{ role: "user", ts: "2026-05-01T10:00:00Z", textRedacted: "fix it", toolUses: [], toolResults: [] }] });
+    const { projects } = buildDigest({ sessions: [sess(join(base, "app"), 1), sess("/Users/nobody/Desktop", 2)] });
+    const byRepo = Object.fromEntries(projects.map((p) => [p.repo, p.inRepo]));
+    assert.equal(byRepo.app, true);
+    assert.equal(Object.values(byRepo).filter((v) => v === false).length, 1);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

@@ -131,3 +131,18 @@ test("explicit --top N still overrides the adaptive count", () => {
   assert.equal(picked(projects, 2).length, 2);
   assert.equal(picked(projects, 4).length, 4);
 });
+
+
+test("folder groupings (unknown, Desktop, a parent folder) are never auto-picked when repositories exist", () => {
+  const repo = (name, sessions) => ({ ...proj(name, "feature-work", sessions, { commits: 3, mutations: 20 }), inRepo: true });
+  const folder = (name, sessions) => ({ ...proj(name, "product-build", sessions, { commits: 30, mutations: 300 }), inRepo: false });
+  const projects = [folder("Personal", 36), folder("unknown", 9), folder("Desktop", 3), repo("tessera", 15), repo("pii-train", 7), repo("caveau", 4)];
+  const got = pickedRepos(projects, "auto");
+  assert.deepEqual(got.sort(), ["caveau", "pii-train", "tessera"]);
+  assert.equal(selectRepresentatives(projects, "auto").length, 6, "folders stay in the inventory");
+});
+
+test("with no repository at all, folders remain the only candidates", () => {
+  const projects = [{ ...proj("Desktop", "feature-work", 5), inRepo: false }, { ...proj("unknown", "feature-work", 3), inRepo: false }];
+  assert.equal(picked(projects, "auto").length, 2);
+});

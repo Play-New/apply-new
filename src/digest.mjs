@@ -489,7 +489,7 @@ export function buildDigest(parsed) {
     const key = product.id;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
-        repo: product.label, root: product.root,
+        repo: product.label, root: product.root, inRepo: product.id.startsWith("git:"),
         cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
         delegation: 0, planning: 0, firstTs: null, lastTs: null, depTech: new Set(),
@@ -571,6 +571,7 @@ export function buildDigest(parsed) {
         repo: p.repo,
         cwdRaw, // local-only; first existing cwd in the cluster
         root: p.root, // local-only; the main repository, for enrichment
+        inRepo: p.inRepo, // local-only; a git repository, not a loose folder
         type: classify(ctx),
         // Null when no message carried a timestamp — never the epoch. A
         // fabricated "1970-01" is a claimed date the logs can't back.

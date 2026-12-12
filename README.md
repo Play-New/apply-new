@@ -40,7 +40,7 @@ The tool reads every supported agent CLI it finds on your machine and folds them
 | ![Antigravity CLI](https://img.shields.io/badge/Antigravity_CLI-555?logo=google&logoColor=white) | `~/.gemini/antigravity-cli` (working folders from its sqlite index; need Node 22.5+, otherwise unknown) | `--no-antigravity` | structural |
 | ![Gemini CLI](https://img.shields.io/badge/Gemini_CLI-555?logo=googlegemini&logoColor=white) | `~/.gemini/tmp/*/chats` | `--no-gemini` | structural |
 
-Every source normalizes into the same session model, so all the lenses below read them identically. Headless runs (Claude Code started by code, through the Agent SDK or `claude -p`) are pipelines, not a person at work: they are set aside before any lens reads the logs, and the `sources` block discloses how many there were. Each `--<source>-root <dir>` flag overrides the default location. What never gets opened per source (credential files, config, telemetry) is enumerated in [PRIVACY.md](PRIVACY.md). ChatGPT / Claude.ai exports are on the roadmap.
+Every source normalizes into the same session model, so all the lenses below read them identically. Headless runs (an agent started by code: the Agent SDK, `claude -p` or `codex exec`) are pipelines, not a person at work: they are set aside before any lens reads the logs, and the `sources` block discloses how many there were. Each `--<source>-root <dir>` flag overrides the default location. What never gets opened per source (credential files, config, telemetry) is enumerated in [PRIVACY.md](PRIVACY.md). ChatGPT / Claude.ai exports are on the roadmap.
 
 ### Other machines
 

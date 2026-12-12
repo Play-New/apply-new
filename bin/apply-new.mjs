@@ -171,7 +171,7 @@ async function loadProfileInputs(out) {
     machineTargets(out, { save: sub === "prepare" || sub === "generate" }));
   console.log(`      claude-code: ${parsed.sessions.filter(s => s.source === "claude-code").length} sessions`);
   for (const [source, n] of Object.entries(parsed.headless ?? {})) {
-    console.log(`      ${source}: ${n} headless runs set aside (SDK or claude -p, not counted as sessions)`);
+    console.log(`      ${source}: ${n} headless runs set aside (started by code: Agent SDK, claude -p, codex exec; not counted as sessions)`);
   }
   const oc = parsed.sessions.filter(s => s.source === "opencode");
   if (oc.length) {

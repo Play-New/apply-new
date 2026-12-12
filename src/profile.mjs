@@ -96,7 +96,11 @@ function adaptiveCount(ranked, sig) {
   return n;
 }
 
-export function selectRepresentatives(projects, n = "auto") {
+// A folder grouping (no cwd, the Desktop, a parent of several repositories)
+// is not a project: when any repository exists, only repositories compete.
+// The others stay in the inventory.
+export function selectRepresentatives(all, n = "auto") {
+  const projects = all.some((p) => p.inRepo) ? all.filter((p) => p.inRepo) : all;
   const recentSince = recencyCutoff(projects);
   const nrm = normalizers(projects);
   const sig = (p) => significance(p, nrm) + (isRecent(p, recentSince) ? RECENCY_BONUS : 0);
@@ -121,7 +125,7 @@ export function selectRepresentatives(projects, n = "auto") {
     remaining.delete(best);
   }
   const pickedSet = new Set(picked);
-  return projects.map((p) => ({ ...p, selected: pickedSet.has(p) }));
+  return all.map((p) => ({ ...p, selected: pickedSet.has(p) }));
 }
 
 // --- cognitive tags from aggregate signals -----------------------------------

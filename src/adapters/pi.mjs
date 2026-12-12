@@ -153,8 +153,10 @@ function reduceAssistantContent(content) {
 // that merely mentions a <file name="..."> tag inline is never dropped.
 const FILE_TAG_OPEN_RE = /^<file name="[^"]*">/;
 const FILE_TAG_CLOSE = "</file>";
+// pi reports a failed auto-compaction as a user turn.
+const ERROR_TURN_PREFIX = "Auto-compaction failed:";
 function isFrameworkWrapped(trimmed) {
-  return FILE_TAG_OPEN_RE.test(trimmed) && trimmed.endsWith(FILE_TAG_CLOSE);
+  return (FILE_TAG_OPEN_RE.test(trimmed) && trimmed.endsWith(FILE_TAG_CLOSE)) || trimmed.startsWith(ERROR_TURN_PREFIX);
 }
 
 // User message content: {type:"text", text} blocks only, per the observed
