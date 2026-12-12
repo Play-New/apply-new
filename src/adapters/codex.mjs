@@ -293,6 +293,8 @@ export function readCodex(root) {
     const session = {
       source: "codex",
       headless: false,
+      subagent: false,
+      files: [relPath],
       sessionId: sessionIdFromFilename(path),
       projectLabel: "project-unknown",
       cwdRedacted: "",
@@ -310,7 +312,6 @@ export function readCodex(root) {
     let modelProvider = null;
     let turn = null; // open assistant-turn accumulator, or null between turns
     let shellCalls = false; // the session logs shell commands as function calls
-    let agentWritten = false; // user turns come from another agent
     let turnN = 0;
     let prevUuid = null;
 
@@ -396,7 +397,7 @@ export function readCodex(root) {
         // subagent thread (the approval guardian, a spawned agent) gets its
         // "user" turns from another agent.
         if (payload.source === "exec") session.headless = true;
-        if (payload.source && typeof payload.source === "object" && payload.source.subagent) agentWritten = true;
+        if (payload.source && typeof payload.source === "object" && Object.hasOwn(payload.source, "subagent")) session.subagent = true;
         continue;
       }
 
@@ -414,7 +415,7 @@ export function readCodex(root) {
             const role = payload.role;
             if (role === "developer") break; // framework-injected: drop entirely
             if (role === "user") {
-              const text = agentWritten ? "" : extractUserMessageText(payload.content);
+              const text = session.subagent ? "" : extractUserMessageText(payload.content);
               if (text === null) break; // no surviving block: pure boilerplate, skip entirely
               flushTurn();
               emit("user", ts, text);

@@ -20,6 +20,7 @@
 // backend, keyed by source name so future adapters slot in as another
 // `sources.<name>` block below without touching the others.
 
+import { createHash } from "node:crypto";
 import { readClaudeCode } from "./adapters/claude-code.mjs";
 import { readOpencode, readOpencodeJson, defaultOpencodeRoot, mergeSources } from "./adapters/opencode.mjs";
 import { readCodex, defaultCodexRoot } from "./adapters/codex.mjs";
@@ -84,12 +85,33 @@ export function readAllSources({ claudeRoot, sources }) {
 
   // Set aside per source, before merging: file paths are relative to each
   // source's own root, so two sources can share one.
-  const kept = bundles.map(setAsideHeadless);
-  const merged = kept.length > 1 ? mergeSources(...kept) : kept[0];
   const headless = {};
-  for (const b of kept) for (const [k, n] of Object.entries(b.headless)) headless[k] = (headless[k] ?? 0) + n;
-  const headlessRuns = headlessRunsOf(bundles.flatMap((b) => b.sessions.filter((s) => s.headless)));
-  return { ...merged, headless, headlessRuns };
+  const runs = [];
+  const children = new Map();
+  const kept = bundles.map((parsed) => {
+    const setAside = new Set();
+    const sessions = parsed.sessions.filter((s) => {
+      if (!s.subagent && !s.headless) return true;
+      const source = s.source || "claude-code";
+      if (s.subagent) {
+        // Only a digest of the id travels between machines to identify synced copies.
+        if (!children.has(source)) children.set(source, new Set());
+        children.get(source).add(createHash("sha256").update(String(s.sessionId)).digest("hex"));
+      } else {
+        headless[source] = (headless[source] ?? 0) + 1;
+        runs.push(s);
+      }
+      for (const file of s.files ?? []) setAside.add(file);
+      return false;
+    });
+    // Mixed files still belong to the person's log consistency screen.
+    for (const s of sessions) for (const file of s.files ?? []) setAside.delete(file);
+    const files = (parsed.files ?? []).filter((f) => !setAside.has(f.relPath));
+    return { ...parsed, sessions, files };
+  });
+  const merged = kept.length > 1 ? mergeSources(...kept) : kept[0];
+  const subagentIds = Object.fromEntries([...children].map(([source, ids]) => [source, [...ids]]));
+  return { ...merged, headless, headlessRuns: headlessRunsOf(runs), subagentIds };
 }
 
 // What orchestration evidence keeps of a headless run: where and when it ran.
@@ -101,27 +123,4 @@ export function headlessRunsOf(sessions) {
       return { source: s.source || "claude-code", folder: s.cwdRedacted || "", from: ts[0] ?? null, to: ts.at(-1) ?? null };
     })
     .sort((a, b) => `${a.from}|${a.folder}`.localeCompare(`${b.from}|${b.folder}`));
-}
-
-// Headless runs are pipelines, not a person at work: left in, a batch job
-// becomes most of the profile and drags every lens toward it. Generate and
-// submit both read through here, so the profile and its re-derivation see the
-// same split. What is set aside stays disclosed as a count per source.
-function setAsideHeadless(parsed) {
-  const headless = {};
-  const sessions = [];
-  for (const s of parsed.sessions) {
-    if (s.headless) {
-      const key = s.source || "claude-code";
-      headless[key] = (headless[key] ?? 0) + 1;
-    } else {
-      sessions.push(s);
-    }
-  }
-  // A file read only for headless sessions leaves too: its malformed lines
-  // would otherwise weigh on the human log screen.
-  const human = new Set(sessions.flatMap((s) => s.files ?? []));
-  const setAside = new Set(parsed.sessions.filter((s) => s.headless).flatMap((s) => s.files ?? []));
-  const files = (parsed.files ?? []).filter((f) => human.has(f.relPath) || !setAside.has(f.relPath));
-  return { ...parsed, sessions, files, headless };
 }

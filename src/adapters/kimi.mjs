@@ -23,11 +23,10 @@
 // turn; loop events accumulate into it until the next user message or EOF.
 // UNLIKE codex, this happens once PER AGENT FILE (uuid = "<sessionId>-
 // <agentId>-turn-<n>", parentUuid chains only within that file), because a
-// session here is not one file but N agent files. All agents' synthesized
-// messages are then merged into ONE session.messages array and sorted by
-// record time — "the session dir IS the session", per the subagent-rollup
-// design; unlike opencode there is no cross-session re-parenting to do,
-// just an interleave. FRAMEWORK-INJECTED USER TURNS ARE NOW FILTERED, same
+// session can span several agent files. A parentAgentId in state.json
+// identifies a sub-agent wire, which counts separately. Only the remaining
+// messages are interleaved by record time.
+// FRAMEWORK-INJECTED USER TURNS ARE NOW FILTERED, same
 // per-block discipline codex uses for <environment_context>: kimi's own
 // injected reminders (context.append_message with role "user", origin.kind
 // "injection", e.g. a stale-TodoList nudge) arrive wrapped ENTIRELY in
@@ -69,10 +68,7 @@
 //
 // PRIVACY: state.json's `title` and `lastPrompt` fields are VERBATIM PROMPT
 // TEXT (confirmed on a real session: lastPrompt was a full user instruction
-// sentence). We parse state.json only to pull out `workDir`; the rest of
-// the parsed object — including title/lastPrompt — is never assigned to
-// anything and never leaves this function. There is no `title` field on
-// the shared session model and none is added here.
+// sentence). Only workDir and the agents' parent links are used.
 //
 // SCOPE CUT: no compaction, cancel, or session-title record shapes have
 // been observed in wire.jsonl yet (only metadata/config.update/tools.
@@ -246,7 +242,7 @@ function accumulateUsage(turn, usage) {
 // span, not just the ones that become messages — state.json's updatedAt is
 // STALE on a live session, so wire record times are the only trustworthy
 // source). uuid/parentUuid chaining is local to this one agent file; the
-// caller merges + time-sorts every agent's messages into one session.
+// caller merges the messages of agents without a parent in time order.
 function processAgentFile(session, sessionId, agentId, records) {
   const messages = [];
   let currentModel = null;
@@ -480,14 +476,13 @@ export function readKimi(root) {
         lastTs: null,
       };
 
-      // state.json: the ONLY field ever read out of it is workDir. title/
-      // lastPrompt (verbatim prompt text — see header) and the agents map
-      // are parsed into `state` transiently and never assigned anywhere.
+      const children = new Set();
       // Missing/malformed -> cwdRaw stays "" and projectLabel stays
       // "project-unknown", same fallback codex.mjs uses for a missing cwd —
       // no directory-name decode fallback exists for kimi (unlike pi).
       const stateJsonPath = join(sessionDir, "state.json");
       if (existsSync(stateJsonPath)) {
+        session.files = [relative(root, stateJsonPath)];
         const buf = readFileSync(stateJsonPath);
         let state = null;
         let malformed = 0;
@@ -496,16 +491,21 @@ export function readKimi(root) {
         } catch {
           malformed = 1;
         }
+        for (const [id, agent] of Object.entries(state?.agents ?? {})) {
+          if (typeof agent?.parentAgentId === "string" && agent.parentAgentId) children.add(id);
+        }
         if (state && typeof state.workDir === "string" && state.workDir) {
           session.cwdRaw = state.workDir;
           session.cwdRedacted = toPosix(redactText(state.workDir));
           session.projectLabel = `project-${shortHash(state.workDir)}`;
         }
-        files.push({ relPath: relative(root, stateJsonPath), sha256: sha256(buf), bytes: buf.length, lines: 1, malformed });
+        files.push({ relPath: session.files[0], sha256: sha256(buf), bytes: buf.length, lines: 1, malformed });
       }
 
       const agentsDir = join(sessionDir, "agents");
       let sessionIsLive = false;
+      let hasParentWire = false;
+      let hasChildWire = false;
 
       // agents/*: iterate in a fixed alphabetical order, never raw
       // readdirSync() enumeration order. POSIX readdir does not guarantee
@@ -519,8 +519,17 @@ export function readKimi(root) {
         const wirePath = join(agentsDir, agentId, "wire.jsonl");
         if (!existsSync(wirePath)) continue;
 
-        const buf = readFileSync(wirePath);
         const relPath = relative(root, wirePath);
+        if (children.has(agentId)) {
+          hasChildWire = true;
+          sessions.push({
+            source: "kimi", sessionId: JSON.stringify([sessionId, agentId]), subagent: true,
+            files: session.files, messages: [], models: [], chain: [], cliVersions: [],
+          });
+          continue;
+        }
+        hasParentWire = true;
+        const buf = readFileSync(wirePath);
         const rawLines = buf.toString("utf8").split("\n").filter((l) => l.trim());
         const records = [];
         let malformed = 0;
@@ -554,18 +563,10 @@ export function readKimi(root) {
         files.push({ relPath, sha256: sha256(buf), bytes: statSync(wirePath).size, lines: rawLines.length, malformed });
       }
 
+      if (hasChildWire && !hasParentWire) continue;
       if (sessionIsLive) liveSessionsSeenTotal++;
 
-      // Every agent's messages were synthesized independently (their own
-      // local uuid/parentUuid chain); merge them into the one session by
-      // record time, per the subagent-rollup design (see header). Ties on
-      // identical ts are broken by agentId (alphabetical, matching the
-      // agentsDir iteration order above) then by each message's own
-      // position within its agent's emission order — both fixed,
-      // filesystem-independent keys, so identical-ts messages land in the
-      // same order on every machine instead of depending on push() order,
-      // which used to be at the mercy of POSIX readdir's unspecified
-      // enumeration order (see the agentsDir loop above).
+      // Agent id and emission order break timestamp ties independently of filesystem order.
       session.messages.sort((a, b) => {
         const byTs = (a.ts || "").localeCompare(b.ts || "");
         if (byTs !== 0) return byTs;
