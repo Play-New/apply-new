@@ -20,6 +20,48 @@ test("unsupported numbers flag the field that contains them", () => {
   assert.ok(g.anomalies.some((a) => a.where === "summary" && a.kind === "number"));
 });
 
+test("months, days and quarters each contribute one period and no counts", () => {
+  const g = assessGroundedness({
+    window: { from: "2026-05" },
+    trajectory: { topics: [{ quarter: "2026-Q2" }] },
+    summary: "2026-05, 2026-05-14 and 2026-Q2.",
+  });
+  assert.equal(g.total, 3);
+  assert.equal(g.supported, 3);
+});
+
+test("counts cannot support a missing month, even within a supported year", () => {
+  const g = assessGroundedness({
+    window: { from: "2026-05" },
+    volume: { sessions: 2026, products: 6, instructions: 14 },
+    summary: "On 2026-06-14.",
+  });
+  assert.equal(g.total, 1);
+  assert.deepEqual(g.anomalies, [{ where: "summary", anchor: "2026-06-14", kind: "period" }]);
+});
+
+test("a year needs a month or quarter in that year, even when a count matches", () => {
+  const g = assessGroundedness({
+    window: { from: "1999-12" },
+    trajectory: { topics: [{ quarter: "2026-Q2" }] },
+    volume: { sessions: 2025 },
+    summary: "Since 1999, during 2026 and in 2025.",
+  });
+  assert.equal(g.total, 3);
+  assert.deepEqual(g.anomalies, [{ where: "summary", anchor: "2025", kind: "period" }]);
+});
+
+test("year-shaped counts stay numeric and dates supply no counts", () => {
+  const g = assessGroundedness({
+    window: { from: "2000-05" },
+    summary: "2000 sessions, a total of 2000 commits and 5 products in May 2000.",
+  });
+  assert.equal(g.supported, 1);
+  assert.deepEqual(g.anomalies.map((a) => [a.kind, a.anchor]), [
+    ["number", "2000"], ["number", "2000"], ["number", "5"],
+  ]);
+});
+
 test("AI-tooling vocabulary is pre-grounded (Claude, SDK, MCP, agents)", () => {
   const p = baseProfile();
   p.cognitive.narrative = "Uses Claude as the main daily tool, delegates to sub-agents via the SDK and an MCP server.";
@@ -145,4 +187,11 @@ test("percent-format trajectory shifts ground their percent citations", () => {
   const g = assessGroundedness(p);
   const pct = g.anomalies.filter((a) => a.kind === "percent");
   assert.deepEqual(pct, [], `12% and 30% come straight from the shift deltas: ${JSON.stringify(g.anomalies)}`);
+});
+
+test("a principle's date comes from the narrative, so it is checked and never grounds itself", () => {
+  const profile = baseProfile();
+  profile.trajectory = { ...(profile.trajectory ?? {}), principlesAdopted: [{ text: "Tests first.", when: "1999-03" }] };
+  const g = assessGroundedness(profile);
+  assert.ok(g.anomalies.some((a) => a.anchor === "1999-03"), JSON.stringify(g.anomalies));
 });
