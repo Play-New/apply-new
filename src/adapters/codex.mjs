@@ -219,7 +219,7 @@ const FRAMEWORK_TAGS = [
 // markdown heading, not an XML-ish wrapper) — a leading-prefix check on the
 // WHOLE trimmed block is the only signal available, same "whole block or
 // nothing" posture as the tag-wrapped forms.
-const AGENTS_MD_PREFIX = "# AGENTS.md instructions for ";
+const AGENTS_MD_PREFIX = "# AGENTS.md instructions";
 function isFrameworkWrapped(trimmed) {
   return FRAMEWORK_TAGS.some((t) => trimmed.startsWith(t.open) && trimmed.endsWith(t.close)) || trimmed.startsWith(AGENTS_MD_PREFIX);
 }
@@ -292,6 +292,7 @@ export function readCodex(root) {
 
     const session = {
       source: "codex",
+      headless: false,
       sessionId: sessionIdFromFilename(path),
       projectLabel: "project-unknown",
       cwdRedacted: "",
@@ -309,6 +310,7 @@ export function readCodex(root) {
     let modelProvider = null;
     let turn = null; // open assistant-turn accumulator, or null between turns
     let shellCalls = false; // the session logs shell commands as function calls
+    let agentWritten = false; // user turns come from another agent
     let turnN = 0;
     let prevUuid = null;
 
@@ -390,6 +392,11 @@ export function readCodex(root) {
         if (payload.cli_version) session.cliVersions.add(payload.cli_version);
         if (payload.model_provider) modelProvider = payload.model_provider;
         if (payload.originator) originatorCounts[payload.originator] = (originatorCounts[payload.originator] || 0) + 1;
+        // `codex exec` is a run started by a command, like `claude -p`; a
+        // subagent thread (the approval guardian, a spawned agent) gets its
+        // "user" turns from another agent.
+        if (payload.source === "exec") session.headless = true;
+        if (payload.source && typeof payload.source === "object" && payload.source.subagent) agentWritten = true;
         continue;
       }
 
@@ -407,7 +414,7 @@ export function readCodex(root) {
             const role = payload.role;
             if (role === "developer") break; // framework-injected: drop entirely
             if (role === "user") {
-              const text = extractUserMessageText(payload.content);
+              const text = agentWritten ? "" : extractUserMessageText(payload.content);
               if (text === null) break; // no surviving block: pure boilerplate, skip entirely
               flushTurn();
               emit("user", ts, text);

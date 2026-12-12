@@ -21,6 +21,9 @@ const RULES = [
   { re: /\bAIza[0-9A-Za-z_-]{20,}\b/g, to: "⟨google-key⟩" },
   { re: /\bxox[baprs]-[A-Za-z0-9-]{10,}/g, to: "⟨slack-token⟩" },
   { re: /\bBearer\s+[A-Za-z0-9._-]{12,}/g, to: "Bearer ⟨token⟩" },
+  // SSH and other key fingerprints (OpenSSH prints SHA256 as 43 base64 chars).
+  { re: /\bSHA256:[A-Za-z0-9+/]{43}=?/g, to: "⟨fingerprint⟩" },
+  { re: /\b(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+) AAAA[A-Za-z0-9+/]{20,}={0,3}/g, to: "$1 ⟨public-key⟩" },
   // NAME=secret style env assignments: keep the variable name, drop the value.
   {
     re: /\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL|API)[A-Z0-9_]*)(\s*[=:]\s*)["']?([^"'\s]{6,})/g,
