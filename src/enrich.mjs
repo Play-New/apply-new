@@ -16,7 +16,23 @@ import { readLocal } from "./local-file.mjs";
 const git = (root, args, maxBuffer = 1024 * 1024) =>
   execFileSync("git", ["-C", root, ...args], {
     encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, maxBuffer,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
   });
+
+export function validRootCommits(hashes) {
+  return Array.isArray(hashes) && hashes.every((h) => typeof h === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(h));
+}
+
+// Pin the checkout so an invalid .git cannot pick up a parent repository.
+export function rootCommits(root) {
+  try {
+    if (git(root, ["--git-dir=.git", "rev-parse", "--is-shallow-repository"]).trim() !== "false") return [];
+    const hashes = git(root, ["--git-dir=.git", "rev-list", "--max-parents=0", "HEAD"]).trim().split(/\s+/);
+    return validRootCommits(hashes) ? hashes.sort() : [];
+  } catch {
+    return [];
+  }
+}
 
 // Find the dir that actually holds package.json (root, or a common monorepo app dir).
 function pkgDir(root) {

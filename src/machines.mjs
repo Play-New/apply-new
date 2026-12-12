@@ -96,9 +96,10 @@ function tarHeader(name, size) {
 // whole export as one string. The log root is a path here and stays here.
 export async function exportStream(parsed, out) {
   const products = {};
+  const roots = new Map();
   for (const s of parsed.sessions) {
     const cwd = s.cwdRaw || s.cwdRedacted || "";
-    if (!(cwd in products)) products[cwd] = productFacts(s.cwdRaw, s.cwdRedacted);
+    if (!(cwd in products)) products[cwd] = productFacts(s.cwdRaw, s.cwdRedacted, roots);
   }
   const { sessions, root, ...rest } = parsed;
   function* records() {
