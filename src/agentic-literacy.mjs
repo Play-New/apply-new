@@ -15,6 +15,7 @@
 //     TodoWrite, AskUserQuestion). Captures planning style.
 import { posix } from "node:path";
 import { primitiveOf } from "./adapters/tool-vocab.mjs";
+import { shellExecutables } from "./digest.mjs";
 
 // ── Whitelists (built-in / public) ────────────────────────────────────────
 
@@ -94,9 +95,20 @@ function countAction(row, tool) {
   if (WRITE.has(verb)) row.writes++;
 }
 
+const PUBLIC_CLIS = new Set([
+  "gh", "glab", "supabase", "vercel", "netlify", "railway", "flyctl", "aws", "gcloud",
+  "az", "kubectl", "helm", "docker", "terraform", "wrangler", "firebase", "heroku", "stripe",
+]);
 const GITHUB_COUNTS = ["opened", "merged", "reviewed", "commits", "agentCoauthored"];
 const MCP_COUNTS = ["calls", "reads", "writes"];
 const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
+
+function* cliCounts(tools) {
+  for (const name of PUBLIC_CLIS) {
+    const n = tools?.cli?.[name];
+    if (isCount(n)) yield [name, n];
+  }
+}
 
 // Only complete rows with fixed public keys may leave the machine.
 export function connectedCounts(tools) {
@@ -110,13 +122,15 @@ export function connectedCounts(tools) {
     if (row) mcp[server] = row;
   }
   const github = pick(tools?.github, GITHUB_COUNTS);
-  return { mcp, ...pick(tools, ["customCalls"]), ...(github ? { github } : {}) };
+  const cli = Object.fromEntries(cliCounts(tools));
+  return { mcp, ...pick(tools, ["customCalls"]), ...(github ? { github } : {}), ...(Object.keys(cli).length ? { cli } : {}) };
 }
 
 // A missing sibling in an edited file must not hide an inflated count.
 export function* connectedEntries(tools) {
   if (!tools) return;
   if (isCount(tools.customCalls)) yield ["customCalls", tools.customCalls];
+  for (const [name, n] of cliCounts(tools)) yield [`cli.${name}`, n];
   for (const k of GITHUB_COUNTS) {
     if (isCount(tools.github?.[k])) yield [`github.${k}`, tools.github[k]];
   }
@@ -195,6 +209,7 @@ export function computeAgentUsage(parsed, github) {
   let customSlashInvocations = 0;
   const publicMcpServers = new Set();
   const mcp = {};
+  const cli = {};
   const customMcpServers = new Set();
   const customMcpTools = new Set();
   let customMcpCalls = 0;
@@ -243,6 +258,12 @@ export function computeAgentUsage(parsed, github) {
         else if (prim === "skillInvocation") skillInvocations++;
         else if (prim === "background") backgroundTasks++;
         else if (prim === "workflow") workflows++;
+
+        if (name === "Bash" && typeof u.cmd === "string") {
+          for (const exe of shellExecutables(u.cmd)) {
+            if (PUBLIC_CLIS.has(exe)) cli[exe] = (cli[exe] ?? 0) + 1;
+          }
+        }
 
         if (name.startsWith("mcp__")) {
           const [, server, tool] = name.split("__", 3);
@@ -301,5 +322,5 @@ export function computeAgentUsage(parsed, github) {
       clarifies: askUserQuestion,
     },
   };
-  return { agenticLiteracy, connectedTools: connectedCounts({ mcp, customCalls: customMcpCalls, github }) };
+  return { agenticLiteracy, connectedTools: connectedCounts({ mcp, cli, customCalls: customMcpCalls, github }) };
 }

@@ -86,12 +86,18 @@ function mapTool(name) {
   return fallbackToolName(name);
 }
 
-// A raw shell-ish command string pulled out of a function_call's already-
-// parsed `arguments`, before mapping/redaction. `shell`'s command can be a
-// string array (["bash","-lc","cmd"]); the others are plain strings.
+// Only a shell's -c argument contains a command to split at separators.
+function commandText(command) {
+  if (!Array.isArray(command)) return String(command ?? "");
+  const argv = command.map(String);
+  const shell = /(?:^|[\\/])(?:sh|bash|zsh|dash|fish|ksh)(?:\.exe)?$/.test(argv[0]);
+  if (shell && argv.length >= 3 && /^-l?c$/.test(argv[1])) return argv[2];
+  return argv.map((arg) => /[;&|\n]/.test(arg) ? `'${arg.replaceAll("'", "'\\''")}'` : arg).join(" ");
+}
+
 function rawCommand(name, args) {
   if (name === "exec_command") return args.cmd;
-  if (name === "shell") return Array.isArray(args.command) ? args.command.join(" ") : args.command;
+  if (name === "shell") return commandText(args.command);
   if (name === "shell_command") return args.command;
   return "";
 }
@@ -104,8 +110,7 @@ function rawCommand(name, args) {
 // function calls skips these, so no command counts twice.
 function commandExecution(item) {
   if (!item || item.type !== "CommandExecution" || item.source === "user_shell") return null;
-  const argv = Array.isArray(item.command) ? item.command.map(String) : [String(item.command ?? "")];
-  const raw = argv.length >= 3 && /^-l?c$/.test(argv[1]) ? argv[2] : argv.join(" ");
+  const raw = commandText(item.command);
   const id = typeof item.id === "string" ? item.id : null;
   return {
     toolUse: { id, name: "Bash", path: "", cmd: redactText(raw.slice(0, 240)), q: "" },

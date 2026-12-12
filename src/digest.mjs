@@ -450,6 +450,15 @@ function* subCommands(cmds) {
   }
 }
 
+export function* shellExecutables(cmd) {
+  const wrapper = /^(?:sudo|env|timeout\s+\d+)\s+/;
+  for (let part of subCommands([cmd])) {
+    while (wrapper.test(part)) part = part.replace(wrapper, "").replace(ENV_ASSIGN_RE, "");
+    const word = part.match(/^(?:"([^"]+)"|'([^']+)'|([^\s"'=]+))(?=\s|$)/);
+    if (word) yield (word[1] ?? word[2] ?? word[3]).split(/[\\/]/).at(-1).replace(/\.exe$/i, "");
+  }
+}
+
 function countDispatch(cmds) {
   let n = 0;
   for (const part of subCommands(cmds)) if (AGENT_LAUNCHER_RE.test(part)) n++;

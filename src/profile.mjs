@@ -371,6 +371,9 @@ function agentUsage(p, L) {
       L.push(`- MCP ${server} · ${row.calls} calls · ${row.reads} reads · ${row.writes} writes`);
     }
     L.push(`- Custom MCP servers · ${tools.customCalls} calls`);
+    for (const [name, n] of Object.entries(tools.cli ?? {})) {
+      L.push(`- CLI ${name} · ${n} call${n === 1 ? "" : "s"}`);
+    }
   }
   if (r) {
     L.push(`\n### Prompting`);
