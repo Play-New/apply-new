@@ -37,6 +37,8 @@ const TOPIC_RULES = [
   ["business & domain", /booking\.com|hotel|venue|invoice|fic\b|crm|brand|creator|youtube|instagram|tiktok/i],
 ];
 
+export const THEME_NAMES = Object.freeze(TOPIC_RULES.map(([name]) => name));
+
 // Stop words: common function words in EN and IT, plus high-frequency
 // non-content words specific to coding chats. The signal we want is concepts
 // adopted, not connective tissue.
@@ -84,14 +86,16 @@ const STOPWORDS = new Set([
   "quindi","quello","questa","questo","cose","cose","contro","tra","fra","oltre","durante","mentre",
 ]);
 
+const DIR = { up: "up", down: "down", stable: "stable", unavailable: "n/a" };
+export const DELTA_DIRECTIONS = Object.freeze(Object.values(DIR));
 
 function direction(early, late, threshold = 0.15) {
-  if (early == null || late == null) return "n/a";
-  if (early === 0 && late === 0) return "stable";
+  if (early == null || late == null) return DIR.unavailable;
+  if (early === 0 && late === 0) return DIR.stable;
   const base = Math.max(Math.abs(early), 1e-9);
   const delta = (late - early) / base;
-  if (Math.abs(delta) < threshold) return "stable";
-  return delta > 0 ? "up" : "down";
+  if (Math.abs(delta) < threshold) return DIR.stable;
+  return delta > 0 ? DIR.up : DIR.down;
 }
 
 // A resumed session contributes only the messages active in each half.
@@ -146,6 +150,15 @@ function metricsFor(sessions) {
   };
 }
 
+const DELTAS = [
+  { key: "medianPromptWords", metric: "median prompt words", format: "number" },
+  { key: "delegationRate", metric: "delegation rate", format: "percent" },
+  { key: "researchToMutation", metric: "research:mutation", format: "ratio" },
+  { key: "verificationRate", metric: "verification rate", format: "percent" },
+];
+export const DELTA_METRICS = Object.freeze(DELTAS.map((d) => d.metric));
+export const DELTA_FORMATS = Object.freeze([...new Set(DELTAS.map((d) => d.format))]);
+
 function computeShifts(parsed, mid) {
   if (parsed.sessions.length < 4) return { available: false };
   const { early, late, midpoint } = splitHalves(parsed, mid);
@@ -157,12 +170,9 @@ function computeShifts(parsed, mid) {
     midpoint,
     early: e,
     late: l,
-    deltas: [
-      { metric: "median prompt words",  format: "number",  early: e.medianPromptWords,   late: l.medianPromptWords,   dir: direction(e.medianPromptWords, l.medianPromptWords) },
-      { metric: "delegation rate",      format: "percent", early: e.delegationRate,      late: l.delegationRate,      dir: direction(e.delegationRate, l.delegationRate) },
-      { metric: "research:mutation",    format: "ratio",   early: e.researchToMutation,  late: l.researchToMutation,  dir: direction(e.researchToMutation, l.researchToMutation) },
-      { metric: "verification rate",    format: "percent", early: e.verificationRate,    late: l.verificationRate,    dir: direction(e.verificationRate, l.verificationRate) },
-    ],
+    deltas: DELTAS.map(({ key, metric, format }) => ({
+      metric, format, early: e[key], late: l[key], dir: direction(e[key], l[key]),
+    })),
   };
 }
 

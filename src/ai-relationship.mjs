@@ -50,6 +50,9 @@ function scorePrompt(text) {
   return { direct, coThink, words, text: t };
 }
 
+const MODE = { directing: "directing-leaning", coThinking: "co-thinking-leaning", balanced: "balanced" };
+export const AI_MODES = Object.freeze(Object.values(MODE));
+
 export function computeAiRelationship(parsed) {
   let directTotal = 0;
   let coThinkTotal = 0;
@@ -81,9 +84,9 @@ export function computeAiRelationship(parsed) {
   const tot = directTotal + coThinkTotal;
   const directing = tot ? Math.round((directTotal / tot) * 100) : 50;
   const coThinking = 100 - directing;
-  let mode = "balanced";
-  if (directing >= 65) mode = "directing-leaning";
-  else if (coThinking >= 65) mode = "co-thinking-leaning";
+  let mode = MODE.balanced;
+  if (directing >= 65) mode = MODE.directing;
+  else if (coThinking >= 65) mode = MODE.coThinking;
 
   return {
     mode,

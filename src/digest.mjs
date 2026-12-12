@@ -302,25 +302,41 @@ function fileExt(path) {
   return /^[a-z0-9]{1,5}$/.test(ext) ? ext : null;
 }
 
+const TYPE = {
+  staticSite: "static-site", aiPlatform: "ai-platform", agentTooling: "agent-tooling", auditResearch: "audit-research",
+  productBuild: "product-build", featureWork: "feature-work", dataMigration: "data-migration", testing: "testing",
+  orchestrated: "orchestrated", designResearch: "design-research", exploration: "exploration",
+};
+export const PROJECT_TYPES = Object.freeze(Object.values(TYPE));
+
 function classify(p) {
   const tags = [];
   const days = p.firstTs && p.lastTs ? (p.lastTs - p.firstTs) / 86400000 : 0;
   const areas = p.areasText;
   const htmlHeavy = (areas.match(/\.html/g) || []).length >= 3;
 
-  if (htmlHeavy && p.mutations > 20) tags.push("static-site");
-  if (/api\/agent|api\/chat|api\/connectors|\/agents?\//i.test(areas)) tags.push("ai-platform");
-  if (/skills?\/[\w.-]+\/SKILL|\/SKILL\.md|commands?\/[\w.-]+\.md/i.test(areas)) tags.push("agent-tooling");
-  if (p.researchToMutation != null && p.researchToMutation > 10) tags.push("audit-research");
-  if (!tags.includes("static-site")) {
-    if (p.mutations > 200 && days > 14) tags.push("product-build");
-    else if (p.mutations > 30) tags.push("feature-work");
+  if (htmlHeavy && p.mutations > 20) tags.push(TYPE.staticSite);
+  if (/api\/agent|api\/chat|api\/connectors|\/agents?\//i.test(areas)) tags.push(TYPE.aiPlatform);
+  if (/skills?\/[\w.-]+\/SKILL|\/SKILL\.md|commands?\/[\w.-]+\.md/i.test(areas)) tags.push(TYPE.agentTooling);
+  if (p.researchToMutation != null && p.researchToMutation > 10) tags.push(TYPE.auditResearch);
+  if (!tags.includes(TYPE.staticSite)) {
+    if (p.mutations > 200 && days > 14) tags.push(TYPE.productBuild);
+    else if (p.mutations > 30) tags.push(TYPE.featureWork);
   }
-  if (/migration|schema|\.sql/i.test(areas)) tags.push("data-migration");
-  if (/e2e|playwright|\.test\.|\.spec\./i.test(areas)) tags.push("testing");
-  if (p.delegation >= 8) tags.push("orchestrated");
-  if (p.designQueries >= 5) tags.push("design-research");
-  return tags.length ? [...new Set(tags)] : ["exploration"];
+  if (/migration|schema|\.sql/i.test(areas)) tags.push(TYPE.dataMigration);
+  if (/e2e|playwright|\.test\.|\.spec\./i.test(areas)) tags.push(TYPE.testing);
+  if (p.delegation >= 8) tags.push(TYPE.orchestrated);
+  if (p.designQueries >= 5) tags.push(TYPE.designResearch);
+  return tags.length ? [...new Set(tags)] : [TYPE.exploration];
+}
+
+const CHURN = { unknown: "n/d", low: "low", medium: "med", high: "high" };
+export const REVERT_CHURN = Object.freeze(Object.values(CHURN));
+
+function revertChurn(commits, reverts) {
+  if (!commits) return CHURN.unknown;
+  if (reverts / commits > 0.3) return CHURN.high;
+  return reverts > 0 ? CHURN.medium : CHURN.low;
 }
 
 const DESIGN_RE = /design|ui\b|typograph|layout|figma|css|color|grid|font|spacing|aesthet/i;
@@ -722,7 +738,7 @@ export function buildDigest(parsed) {
         landing: {
           checksRun,
           commits, reverts,
-          revertChurn: commits ? (reverts / Math.max(commits, 1) > 0.3 ? "high" : reverts > 0 ? "med" : "low") : "n/d",
+          revertChurn: revertChurn(commits, reverts),
         },
         delegation: p.delegation,
         // Orchestration, three components together: delegating WITHIN a session

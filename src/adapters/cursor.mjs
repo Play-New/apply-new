@@ -92,6 +92,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { redactText, countRedactions } from "../redact.mjs";
 import { toPosix } from "./claude-code.mjs";
+import { SQLITE_BACKEND } from "./opencode.mjs";
 import { fallbackToolName } from "./tool-vocab.mjs";
 
 const require = createRequire(import.meta.url);
@@ -579,6 +580,6 @@ export function readCursor(root = defaultCursorRoot()) {
     sessions,
     compactionSummaries: [],
     redaction: { hits: acc.redactionHits, charsRemoved: acc.redactedChars },
-    stats: { unreadableSessions: acc.unreadableSessions, originatorCounts: acc.originatorCounts, backend: "sqlite", discoveryErrors: acc.discoveryErrors },
+    stats: { unreadableSessions: acc.unreadableSessions, originatorCounts: acc.originatorCounts, backend: SQLITE_BACKEND, discoveryErrors: acc.discoveryErrors },
   };
 }

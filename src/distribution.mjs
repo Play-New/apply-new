@@ -15,6 +15,8 @@
 import { DAY_MS } from "./window.mjs";
 import { median } from "./stats.mjs";
 
+const SHAPE = { balanced: "balanced", portfolio: "portfolio", deepFocus: "deep focus" };
+export const DISTRIBUTION_SHAPES = Object.freeze(Object.values(SHAPE));
 
 export function computeDistribution(projects, window) {
   if (!projects?.length) return null;
@@ -37,9 +39,9 @@ export function computeDistribution(projects, window) {
   // Shape band — purely for the LLM narrative, not a grade. The portfolio
   // band requires real breadth (≥8 products): 3 products touched twice each
   // is occasional use, not portfolio steering.
-  let shape = "balanced";
-  if (meanSessionsPerProduct >= 6) shape = "deep focus";
-  else if (meanSessionsPerProduct <= 2.5 && products >= 8) shape = "portfolio";
+  let shape = SHAPE.balanced;
+  if (meanSessionsPerProduct >= 6) shape = SHAPE.deepFocus;
+  else if (meanSessionsPerProduct <= 2.5 && products >= 8) shape = SHAPE.portfolio;
 
   return {
     products,

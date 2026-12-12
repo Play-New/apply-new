@@ -229,6 +229,10 @@ function applyRollup(sessions, byId) {
   return { rolledUp, orphaned };
 }
 
+export const SQLITE_BACKEND = "sqlite";
+const JSON_BACKEND = "json";
+export const BACKENDS = Object.freeze([null, SQLITE_BACKEND, JSON_BACKEND]);
+
 function finalize(root, sessions, files, acc, rolledUp, backend, orphaned = 0) {
   return {
     source: "opencode",
@@ -307,7 +311,7 @@ export function readOpencodeDb(dbPath = defaultOpencodeDb()) {
     }
 
     const { rolledUp, orphaned } = applyRollup(sessions, byId);
-    return finalize(dbPath, sessions, files, acc, rolledUp, "sqlite", orphaned);
+    return finalize(dbPath, sessions, files, acc, rolledUp, SQLITE_BACKEND, orphaned);
   } finally {
     db.close();
   }
@@ -386,7 +390,7 @@ export function readOpencodeJson(root = defaultOpencodeRoot()) {
   }
 
   const { rolledUp, orphaned } = applyRollup(sessions, byId);
-  return finalize(root, sessions, files, acc, rolledUp, "json", orphaned);
+  return finalize(root, sessions, files, acc, rolledUp, JSON_BACKEND, orphaned);
 }
 
 // ── Public entry: prefer the db, fall back to JSON ──────────────────────────

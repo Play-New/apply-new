@@ -5,7 +5,7 @@
 // fit (city, status). No surname in v1 — less PII, identity protected until
 // the interview.
 
-export const STATUSES = ["freelance", "employed", "student", "looking"];
+export const STATUSES = Object.freeze(["freelance", "employed", "student", "looking"]);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 

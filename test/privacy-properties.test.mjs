@@ -7,7 +7,7 @@ import { buffer } from "node:stream/consumers";
 import { mock, test } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { forAll, random, stamp, message, product, session, toolUse, headlessRun } from "./property.mjs";
-import { fixedWindow } from "../src/window.mjs";
+import { fixedWindow, windowParsed } from "../src/window.mjs";
 
 // The redactor captures the account once when the module loads.
 const account = "toy" + random().string("abxy", 4, 6);
@@ -17,8 +17,16 @@ const { redactText } = await import("../src/redact.mjs");
 mock.restoreAll();
 const { readCodex } = await import("../src/adapters/codex.mjs");
 const { exportStream, readExport, mergeMachines } = await import("../src/machines.mjs");
-const { buildDigest, productFacts, resolveProduct } = await import("../src/digest.mjs");
-const { assembleProfile } = await import("../src/profile.mjs");
+const { BACKENDS } = await import("../src/adapters/opencode.mjs");
+const { STATUSES } = await import("../src/contact.mjs");
+const { buildDigest, labelVocabulary, productFacts, resolveProduct, PROJECT_TYPES, REVERT_CHURN } = await import("../src/digest.mjs");
+const { assembleProfile, summarizeSources, CAPTURE_LEVELS, COGNITIVE_TAGS, INCLUDED_BY } = await import("../src/profile.mjs");
+const { computeAgentUsage } = await import("../src/agentic-literacy.mjs");
+const { computeAiRelationship, AI_MODES } = await import("../src/ai-relationship.mjs");
+const { computeDistribution, DISTRIBUTION_SHAPES } = await import("../src/distribution.mjs");
+const { assessGroundedness } = await import("../src/groundedness.mjs");
+const { computeIntensity, CADENCES, SESSION_SHAPES } = await import("../src/intensity.mjs");
+const { buildTrajectory, THEME_NAMES, DELTA_METRICS, DELTA_FORMATS, DELTA_DIRECTIONS } = await import("../src/trajectory.mjs");
 const { buildPayload } = await import("../src/submit.mjs");
 
 const word = (r) => r.string("abcdefxyz", 3, 8);
@@ -126,6 +134,126 @@ forAll("local labels retain the account substring while samples and payload stay
   }
 }, { runs: 32 });
 
+function fullProfile() {
+  const toy = product("toy"), batch = product("batch");
+  const uses = [toolUse("Edit", "toy.py"), toolUse("Task"), toolUse("Bash", "", "npm test && gh pr list"),
+    toolUse("mcp__linear__get_issue"), { ...toolUse("WebSearch"), q: "schema migration" }];
+  const parsed = windowParsed({
+    sessions: [window.from, window.from, stamp, stamp].map((ts, i) =>
+      session(`s${i}`, toy, [message(ts, "Review the schema", uses)], i % 2 ? "opencode" : "codex")),
+    backends: { opencode: "sqlite" }, subagentIds: { codex: [{ id: "child", times: [Date.parse(stamp)] }] },
+    headlessRuns: [toy, batch].flatMap((repo) => [
+      headlessRun(repo, "once"), ...Array.from({ length: 10 }, () => headlessRun(repo, "daily")),
+    ]),
+  }, window);
+  const { projects } = buildDigest(parsed);
+  projects[0].selected = true;
+  const prose = { narrative: "Checks migrations." };
+  const args = {
+    window, projects, machines: 2, shortRetentionMachines: 1, sources: summarizeSources(parsed),
+    contact: { ...contact, name: "Toy", city: "Rome", status: "student" },
+    narrative: {
+      summary: "4 sessions on 2 products.", domains: [{ label: "data", note: "Schemas", sessions: 4, products: 1 }],
+      projects: [{ id: "p1", domain: "data", did: "Edited a schema.", why_representative: "Includes checks." }],
+      cognitive: prose, ai_relationship: prose, agentic_literacy: prose, intensity: prose, distribution: prose,
+      trajectory: { ...prose, vocabulary_adopted: ["schema"], principles_adopted: [{ when: "2026-04", text: "Check first." }] },
+    },
+    trajectory: buildTrajectory(parsed), aiRelationship: computeAiRelationship(parsed),
+    intensity: computeIntensity(parsed, { tz: "Europe/Rome" }), distribution: computeDistribution(projects, window),
+    ...computeAgentUsage(parsed, { opened: 4, merged: 2, reviewed: 3, commits: 8, agentCoauthored: 1 }),
+    manifestHash: "a".repeat(64), forensics: { score: 100, checks: [{ id: "malformed_lines", status: "pass" }] },
+  };
+  const profile = assembleProfile({ ...args, groundedness: assessGroundedness(assembleProfile(args)) });
+  profile.projects[0].artifact = { type: "file", path: "/work/toy/demo.png", label: "preview" };
+  return profile;
+}
+
+const assembled = fullProfile();
+
+test("buildPayload preserves the full assembled profile except local fields and domain counts", () => {
+  const expected = structuredClone(assembled);
+  delete expected.shortRetentionMachines;
+  delete expected.projects[0].repoLabel;
+  delete expected.otherProjects[0].repoLabel;
+  expected.domains = [{ label: "data", note: "Schemas" }];
+  expected.projects[0].artifact = { type: "file", name: "demo.png", label: "preview" };
+  assert.ok(expected.trajectory.shifts.deltas.length && expected.trajectory.topics[0].themes.length);
+  assert.ok(expected.projects[0].delegated && expected.otherProjects[0].automations);
+  assert.deepEqual(expected.stackAdopted, ["Python"]);
+  assert.deepEqual(expected.connectedTools.cli, { gh: 4 });
+  assert.deepEqual(buildPayload(assembled), expected);
+});
+
+test("buildPayload preserves every value in the producers' vocabularies", () => {
+  const delta = (entry) => ({ trajectory: { shifts: { deltas: [entry] } } });
+  const cases = [
+    [STATUSES, (status) => ({ contact: { ...contact, status } })],
+    [CAPTURE_LEVELS, (captureLevel) => ({ sources: [{ captureLevel }] })],
+    [BACKENDS, (backend) => ({ sources: [{ backend }] })],
+    [PROJECT_TYPES, (type) => ({ projects: [{ type: [type] }], otherProjects: [{ type: [type] }] })],
+    [labelVocabulary(), (tech) => ({ projects: [{ tech: [tech] }], stackAdopted: [tech] })],
+    [REVERT_CHURN, (revertChurn) => ({ projects: [{ landing: { revertChurn } }] })],
+    [INCLUDED_BY, (includedBy) => ({ otherProjects: [{ includedBy }] })],
+    [COGNITIVE_TAGS, (tag) => ({ cognitive: { tags: [tag] } })],
+    [AI_MODES, (mode) => ({ aiRelationship: { mode } })],
+    [CADENCES, (cadence) => ({ intensity: { cadence } })],
+    [SESSION_SHAPES, (sessionShape) => ({ intensity: { sessionShape } })],
+    [DISTRIBUTION_SHAPES, (shape) => ({ distribution: { shape } })],
+    [THEME_NAMES, (name) => ({ trajectory: { topics: [{ themes: [{ name }] }] } })],
+    [DELTA_METRICS, (metric) => delta({ metric })],
+    [DELTA_FORMATS, (format) => delta({ format })],
+    [DELTA_DIRECTIONS, (dir) => delta({ dir })],
+  ];
+  for (const [values, fields] of cases) {
+    for (const value of values) {
+      const profile = { schema: assembled.schema, contact, ...fields(value) };
+      assert.deepEqual(buildPayload(profile), profile);
+    }
+  }
+});
+
+test("buildPayload keeps a non-empty email without applying a second format check", () => {
+  const profile = { schema: assembled.schema, contact: { email: "toy@localhost" } };
+  assert.deepEqual(buildPayload(profile), profile);
+  for (const email of ["", { private: true }]) {
+    assert.throws(() => buildPayload({ ...profile, contact: { email } }), /missing contact\.email/);
+  }
+});
+
+test("payload drops malformed identifiers, containers and scalar values without coercion", () => {
+  const url = "https://example.invalid/demo";
+  const payload = buildPayload({
+    schema: "playnew-profile/v1", contact: { ...contact, status: "private" },
+    sources: "private", generatedAt: "private", domains: [null, { label: "data", note: ["private"] }],
+    projects: [
+      { id: "private", sessions: true, selected: 1, span: { from: "private", to: null },
+        landing: { checksRun: 1, commits: Infinity, revertChurn: "private" },
+        artifact: { type: "url", url, label: { private: true } } },
+      { id: "p2", artifact: { type: "file", path: "C:\\private\\demo.png" } },
+      { id: "p3", artifact: { type: "url", url: [url] } },
+      { id: "p4", artifact: { type: "file", path: ["private"] } },
+    ],
+    intensity: { timezone: "private", cadence: "private" }, connectedTools: [],
+    authenticity: { manifestHash: "private", score: null }, trajectory: { topics: {}, shifts: null },
+  });
+  assert.deepEqual(payload, {
+    schema: "playnew-profile/v1", contact, domains: [{ label: "data" }],
+    projects: [
+      { span: { to: null }, landing: {}, artifact: { type: "url", url, label: null } },
+      { id: "p2", artifact: { type: "file", name: "demo.png", label: null } },
+      { id: "p3", artifact: null }, { id: "p4", artifact: null },
+    ],
+    intensity: {}, authenticity: { score: null }, trajectory: { shifts: null },
+  });
+});
+
+function markPrivate(value, marker) {
+  if (!value || typeof value !== "object") return;
+  for (const child of Object.values(value)) markPrivate(child, marker);
+  if (Array.isArray(value)) value.push({ extra: marker });
+  else value.extra = marker;
+}
+
 forAll("payload strips private fields from both project lists and headless work", (r) =>
   r.array(1, 5, () => ({ marker: `PRIVATE_${word(r)}`, extra: r.int(0, 89) })), (rows) => {
   const projects = rows.map(({ marker, extra }, i) => {
@@ -137,10 +265,25 @@ forAll("payload strips private fields from both project lists and headless work"
         orchestration: { prompt: marker, tools: { [marker]: 1, codex: marker } } },
       artifact: { type: "file", path: `/work/${marker}/toy.txt` } };
   });
-  const payload = buildPayload({ schema: "playnew-profile/v1", contact, window, projects, otherProjects: projects,
-    promptSamples: rows.map((row) => row.marker), cwdRaw: projects[0]?.cwdRaw, repoLabel: projects[0]?.repoLabel });
+  const profile = structuredClone(assembled);
+  const marker = rows[0]?.marker ?? "PRIVATE";
+  markPrivate(profile, marker);
+  profile.volume.sessions = marker;
+  profile.summary = { text: marker };
+  profile.projects[0].tech.push(marker);
+  profile.stackAdopted.push(marker);
+  profile.projects[0].type.push(marker);
+  profile.otherProjects[0].includedBy = marker;
+  profile.sources[0].source = marker;
+  profile.trajectory.shifts.deltas[0].metric = marker;
+  profile.projects.unshift(...projects);
+  profile.otherProjects.unshift(...projects);
+  const payload = buildPayload({ ...profile, promptSamples: rows.map((row) => row.marker),
+    cwdRaw: projects[0]?.cwdRaw, repoLabel: projects[0]?.repoLabel });
   const wire = JSON.stringify(payload);
   assert.ok(!wire.includes("repoLabel"));
+  assert.ok(!wire.includes(marker));
+  assert.ok(!("sessions" in payload.volume));
   rows.forEach(({ marker, extra }, i) => {
     const runs = 10 + extra;
     assert.ok(!wire.includes(marker));
