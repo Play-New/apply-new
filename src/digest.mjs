@@ -7,8 +7,8 @@
 // keyed by repo, so worktrees of one product collapse into one project.
 
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
-import { join, dirname, basename, resolve, relative, posix } from "node:path";
-import { redactText } from "./redact.mjs";
+import { join, dirname, resolve, relative, posix } from "node:path";
+import { redactLocalPath, redactText } from "./redact.mjs";
 import { readLocal } from "./local-file.mjs";
 import { webQuery, primitiveOf } from "./adapters/tool-vocab.mjs";
 
@@ -165,9 +165,8 @@ function originOf(main) {
 // folder still exists on this machine; otherwise the path-based guess.
 //   id       private clustering key (the origin, else the main repository's
 //            path; never leaves the machines)
-//   label    the repository's folder name, redacted because it comes from the
-//            raw path. Two repositories may share one: they stay two products
-//            with one label, and submit checks claims against their sum.
+//   label    the local folder name. Two repositories may share one: they stay
+//            two products with one label, and submit checks claims against their sum.
 //   checkout the session's checkout as a redacted path, where file paths are
 //            cut into code areas
 //   root     the main repository's path, for local enrichment and stack
@@ -187,13 +186,14 @@ export function resolveProduct(cwdRaw, cwdRedacted) {
     const origin = originOf(main);
     return {
       id: origin ? `origin:${origin}` : `git:${main}`,
-      label: redactText(basename(main)) || "unknown",
+      label: posix.basename(redactLocalPath(main)) || "unknown",
       checkout: cwdRedacted ? segs.slice(0, segs.length - below).join("/") : null,
       root: main,
     };
   }
   const key = repoKey(cwdRedacted || cwdRaw || "");
-  return { id: `path:${key}`, label: key, checkout: null, root: null };
+  const label = cwdRaw ? repoKey(redactLocalPath(cwdRaw)) : key;
+  return { id: `path:${key}`, label, checkout: null, root: null };
 }
 
 function listDirs(parent) {
@@ -496,6 +496,8 @@ export function buildDigest(parsed) {
     if (!products.has(at)) products.set(at, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted));
     const product = products.get(at);
     const key = product.id;
+    // Tool paths still contain the redacted folder name.
+    const areaKey = !product.checkout && s.cwdRedacted ? repoKey(s.cwdRedacted) : product.label;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
         repo: product.label, root: product.root, inRepo: !product.id.startsWith("path:"),
@@ -534,7 +536,7 @@ export function buildDigest(parsed) {
         const prim = primitiveOf(u.name);
         if (prim === "delegation") p.delegation++;
         if (prim === "planMode" || u.name === "TodoWrite") p.planning++;
-        const area = !u.path ? null : product.checkout ? toAreaIn(u.path, product.checkout, s.cwdRedacted) : toArea(u.path, product.label);
+        const area = !u.path ? null : product.checkout ? toAreaIn(u.path, product.checkout, s.cwdRedacted) : toArea(u.path, areaKey);
         if (area) p.areas[area] = (p.areas[area] || 0) + 1;
         if (u.path) { const e = fileExt(u.path); if (e) p.exts[e] = (p.exts[e] || 0) + 1; }
         if (u.cmd) p.cmds.push(u.cmd);
