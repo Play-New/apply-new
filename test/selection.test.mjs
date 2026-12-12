@@ -132,7 +132,6 @@ test("explicit --top N still overrides the adaptive count", () => {
   assert.equal(picked(projects, 4).length, 4);
 });
 
-// --- folders are not projects ------------------------------------------------
 
 test("folder groupings (unknown, Desktop, a parent folder) are never auto-picked when repositories exist", () => {
   const repo = (name, sessions) => ({ ...proj(name, "feature-work", sessions, { commits: 3, mutations: 20 }), inRepo: true });
