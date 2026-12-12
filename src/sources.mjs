@@ -141,6 +141,11 @@ export function headlessRunsOf(sessions, files = []) {
     if (!products.has(cwd)) products.set(cwd, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted));
     const product = products.get(cwd);
     if (product.id.startsWith("path:")) return run;
+    const prompt = s.messages.find((m) => m.role === "user" && m.textRedacted?.trim())?.textRedacted;
+    if (prompt) {
+      const normalized = prompt.replace(/\s+/g, " ").replace(/\d/g, "0").trim().slice(0, 2000);
+      run.promptKey = createHash("sha256").update(normalized).digest("hex");
+    }
     return { ...run, product: { id: product.id, label: product.label, ...(product.rootCommits?.length ? { rootCommits: product.rootCommits } : {}) }, ...delegatedEvidence(s, product) };
   });
 }

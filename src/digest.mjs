@@ -537,6 +537,37 @@ export function delegatedEvidence(session, product) {
   return { commits, checksRun, edits: [...edits] };
 }
 
+const AUTOMATION_MIN_RUNS = 10;
+
+function headlessWork(runs) {
+  const frequencies = new Map();
+  let count = 0;
+  for (const { promptKey } of runs) {
+    if (!promptKey) continue;
+    const n = (frequencies.get(promptKey) ?? 0) + 1;
+    frequencies.set(promptKey, n);
+    if (n === AUTOMATION_MIN_RUNS) count++;
+  }
+  const work = {};
+  const edits = new Set();
+  if (count) work.automations = { count, runs: 0, from: null, to: null };
+  for (const run of runs) {
+    let group = work.automations;
+    if ((frequencies.get(run.promptKey) ?? 0) < AUTOMATION_MIN_RUNS) {
+      group = work.delegated ??= { runs: 0, from: null, to: null, commits: 0, checksRun: false, editedFiles: 0 };
+      group.commits += run.commits;
+      group.checksRun ||= run.checksRun;
+      for (const hash of run.edits) edits.add(hash);
+      group.editedFiles = edits.size;
+    }
+    group.runs++;
+    const from = month(run.from), to = month(run.to);
+    if (from && (!group.from || from < group.from)) group.from = from;
+    if (to && (!group.to || to > group.to)) group.to = to;
+  }
+  return work;
+}
+
 export function buildDigest(parsed) {
   const products = new Map();
   const roots = new Map();
@@ -550,7 +581,7 @@ export function buildDigest(parsed) {
     if (!products.has(folder)) products.set(folder, s.product ?? resolveProduct(s.cwdRaw, s.cwdRedacted, roots));
   }
 
-  // Delegated runs join the same product keys, so a renamed clone with only headless work still merges.
+  // Headless runs join the same product keys before counting recurring prompts.
   const runProducts = (parsed.headlessRuns ?? []).map((r) => r.product).filter(Boolean);
   const keyOf = productKeys([...products.values(), ...runProducts]);
   const byRepo = new Map();
@@ -625,16 +656,14 @@ export function buildDigest(parsed) {
   for (const run of parsed.headlessRuns ?? []) {
     if (!run.product) continue;
     const p = projectFor(run.product);
-    const d = p.delegated ??= { runs: 0, from: null, to: null, commits: 0, checksRun: false, editedFiles: 0 };
-    const edits = p.edits ??= new Set();
-    d.runs++;
-    d.commits += run.commits;
-    d.checksRun ||= run.checksRun;
-    for (const hash of run.edits) edits.add(hash);
-    d.editedFiles = edits.size;
-    const from = month(run.from), to = month(run.to);
-    if (from && (!d.from || from < d.from)) d.from = from;
-    if (to && (!d.to || to > d.to)) d.to = to;
+    (p.runs ??= []).push(run);
+    if (!p.sessions) {
+      const latest = run.to ? ms(run.to) : -Infinity;
+      if (latest > p.labelTs || (latest === p.labelTs && run.product.label < p.repo)) {
+        p.repo = run.product.label;
+        p.labelTs = latest;
+      }
+    }
   }
 
   // Ties broken by the product id, never by which session came first: the
@@ -680,7 +709,7 @@ export function buildDigest(parsed) {
         from: p.firstTs ? month(new Date(p.firstTs).toISOString()) : null,
         to: p.lastTs ? month(new Date(p.lastTs).toISOString()) : null,
         sessions: p.sessions,
-        ...(p.delegated ? { delegated: p.delegated } : {}),
+        ...(p.runs ? headlessWork(p.runs) : {}),
         userMessages: p.userMessages,
         // Code-volume signal for representative selection (edits/writes landed).
         mutations,

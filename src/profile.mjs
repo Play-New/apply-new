@@ -32,11 +32,11 @@ const TYPE_WEIGHT = {
 const primary = (p) => p.type?.[0] || "exploration";
 const typeWeight = (p) => TYPE_WEIGHT[primary(p)] ?? 0.5;
 
-// For selection alone, two batch runs weigh as much as one session, with full credit for commit calls and one edit per distinct file.
-const activityVolume = (p) => (p.sessions || 0) + (p.delegated?.runs ?? 0) / 2;
+// For selection alone, one automation or two delegated runs weigh as much as one session.
+const activityVolume = (p) => (p.sessions || 0) + (p.automations?.count ?? 0) + (p.delegated?.runs ?? 0) / 2;
 const commitVolume = (p) => (p.landing?.commits || 0) + (p.delegated?.commits ?? 0);
 const editVolume = (p) => (p.mutations || 0) + (p.delegated?.editedFiles ?? 0);
-const lastMonth = (p) => !p.to || p.delegated?.to > p.to ? p.delegated?.to : p.to;
+const lastMonth = (p) => [p.to, p.delegated?.to, p.automations?.to].filter(Boolean).sort().at(-1);
 
 // "Recent" = last 2 months of the candidate's own window, not a fixed date.
 // Returns a "YYYY-MM" cutoff or null if the projects don't carry a usable end.
@@ -283,6 +283,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
       span: { from: p.from, to: p.to },
       sessions: p.sessions,
       ...(p.delegated ? { delegated: p.delegated } : {}),
+      ...(p.automations ? { automations: p.automations } : {}),
       did: nById(i).did || null,
       whyRepresentative: nById(i).why_representative || null,
       tech: p.tech,
@@ -294,6 +295,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
       repoLabel: p.repo || null,
       type: p.type, span: { from: p.from, to: p.to }, sessions: p.sessions, includedBy: "tool:inventory",
       ...(p.delegated ? { delegated: p.delegated } : {}),
+      ...(p.automations ? { automations: p.automations } : {}),
     })),
     cognitive: { tags: cognitiveTags(projects.filter((p) => p.sessions), fingerprint), narrative: narrative?.cognitive?.narrative || null },
     aiRelationship: aiRelationship
@@ -429,6 +431,7 @@ function agentUsage(p, L) {
 const typeLabel = (type) => type.replaceAll("-", " ").replace(/^ai /, "AI ");
 const span = (pr) => `${pr.span.from ?? "n/a"}→${pr.span.to ?? "n/a"} · ${counted(pr.sessions, "session")}`;
 const repoTag = (pr, shareable) => !shareable && pr.repoLabel ? ` _(${pr.repoLabel})_` : "";
+const automationLine = (a) => `${counted(a.count, "automation")} · ${counted(a.runs, "run")} · ${a.from ?? "n/a"}→${a.to ?? "n/a"}`;
 
 function representativeProjects(p, L, shareable) {
   L.push("\n## Representative projects");
@@ -436,10 +439,11 @@ function representativeProjects(p, L, shareable) {
     L.push(`\n### Project ${pr.id.replace(/^p/, "")} · ${pr.type.map(typeLabel).join(", ")}`);
     if (pr.domain) L.push(`\n${pr.domain}`);
     const d = pr.delegated;
-    L.push(`\n- ${d ? "Personal · " : ""}${span(pr)}${repoTag(pr, shareable)}`);
+    L.push(`\n- ${d || pr.automations ? "Personal · " : ""}${span(pr)}${repoTag(pr, shareable)}`);
     const l = pr.landing;
     L.push(`- Landing: ${counted(l.commits, "commit")} · ${counted(l.reverts, "revert")} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`);
     if (d) L.push(`- Delegated · ${d.from ?? "n/a"}→${d.to ?? "n/a"} · ${counted(d.runs, "run")} · ${counted(d.commits, "commit invocation")} · ${counted(d.editedFiles, "edited file")} · ${d.checksRun ? "checks run" : "no checks recorded"}`);
+    if (pr.automations) L.push(`- Scheduled · ${automationLine(pr.automations)}`);
     const o = pr.metrics?.orchestration;
     if (o && (o.toolCount >= 2 || o.dispatchCommands > 0 || o.delegation > 0)) {
       const bits = [];
@@ -595,7 +599,7 @@ function appendix(p, L, shareable) {
       L.push(`\nOverall, ${counted(v.sessionsRead, "session")} read, ${v.sessions} attributed to products, ${v.unattributed.total} unattributed${reason}.`);
     }
     if (v.subagentSessions) L.push(`\n${subagentDisclosure(v.subagentSessions)} in total.`);
-    if (p.sources.some((s) => s.headless)) L.push("\nHeadless runs are set aside from personal sessions. Runs in repositories also appear as delegated work. Commit and check calls do not show whether they succeeded.");
+    if (p.sources.some((s) => s.headless)) L.push("\nHeadless runs are set aside from personal sessions. Eligible runs appear as delegated work or scheduled automations. Commit and check calls do not show whether they succeeded.");
     if (v.sessionsRead) {
       const basis = v.sessionsRead === 1 ? "the one session read" : `all ${v.sessionsRead} sessions read`;
       L.push(`\nAgent activity, CLI and MCP calls, prompting, practice intensity, trajectory and prompt length use ${basis}. Projects, work distribution and other cognitive tags use attributed sessions.`);
@@ -611,6 +615,7 @@ function appendix(p, L, shareable) {
     L.push("\n### Other projects (inventory)\n");
     for (const o of p.otherProjects) {
       L.push(`- ${o.type.join(" · ")} · ${span(o)}${o.delegated ? " · " + counted(o.delegated.runs, "delegated run") : ""}${repoTag(o, shareable)}`);
+      if (o.automations) L.push(`  - Scheduled · ${automationLine(o.automations)}`);
     }
   }
 }

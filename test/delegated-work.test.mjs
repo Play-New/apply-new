@@ -1,8 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { gunzipSync } from "node:zlib";
 import { readAllSources, headlessRunsOf } from "../src/sources.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { exportStream, readExport, mergeMachines } from "../src/machines.mjs";
@@ -27,11 +30,11 @@ function fixture(t) {
     if (origin) writeFileSync(join(dir, ".git", "config"), '[remote "origin"]\n  url = ' + origin);
     return dir;
   }
-  function log(id, cwd, { machine = "here", personal = false, path = "private-edit.py" } = {}) {
+  function log(id, cwd, { machine = "here", personal = false, path = "private-edit.py", prompt } = {}) {
     const dir = join(root, machine);
     mkdirSync(dir, { recursive: true });
     const item = (payload, timestamp = "2026-04-02T00:00:00Z") => ({ type: "response_item", timestamp, payload });
-    const text = personal ? "Inspect the toy wheel" : "private-script prompt for a batch";
+    const text = prompt ?? (personal ? "Inspect the toy wheel" : "private-script prompt for a batch");
     const cmd = personal ? "npm test" : 'echo "git commit" && git -C . commit -m private-script && npm test';
     const records = [
       { type: "session_meta", payload: { id, cwd, source: personal ? "cli" : "exec" } },
@@ -48,6 +51,136 @@ function fixture(t) {
   } });
   return { root, repo, log, read };
 }
+
+test("only the first user text supplies a normalized prompt hash for eligible runs", (t) => {
+  const cwdRaw = fixture(t).repo("toy-orbit");
+  const user = (textRedacted) => ({ role: "user", textRedacted });
+  const tool = { role: "assistant", toolUses: [{ name: "Read" }] };
+  const prompt = user("  orbit \n 42 " + "x".repeat(2000));
+  const runs = headlessRunsOf([[prompt, tool, user("later")], [user(" "), tool], [prompt], [tool]]
+    .map((messages) => ({ cwdRaw, messages })));
+  assert.equal(runs[0].promptKey, createHash("sha256").update("orbit 00 " + "x".repeat(1991)).digest("hex"));
+  for (const run of runs.slice(1)) assert.ok(!("promptKey" in run));
+});
+
+test("12 recurring runs leave only the three distinct tasks in delegated evidence", (t) => {
+  const cwdRaw = fixture(t).repo("toy-orbit");
+  const run = (textRedacted, ts, toolUses) => ({ cwdRaw, messages: [{ role: "user", textRedacted, ts }, { toolUses }] });
+  const scheduled = Array.from({ length: 12 }, (_, i) => run(`spin ${10 + i}`, i ? "2026-05-01" : "2026-01-01",
+    [{ name: "Bash", cmd: "git commit && npm test" }, { name: "Write", path: "spin.js" }]));
+  const tasks = ["tilt", "turn", "stop"].map((text) => run(text, "2026-02-01", [{ name: "Read" }]));
+  const headlessRuns = headlessRunsOf([...scheduled, ...tasks]);
+  const [p] = buildDigest({ sessions: [], headlessRuns }).projects;
+  assert.deepEqual(p.automations, { count: 1, runs: 12, from: "2026-01", to: "2026-05" });
+  assert.deepEqual(p.delegated, { runs: 3, commits: 0, checksRun: false, editedFiles: 0, from: "2026-02", to: "2026-02" });
+});
+
+test("nine matches stay delegated per product, and missing prompts never group", (t) => {
+  const f = fixture(t);
+  const batch = (cwdRaw, textRedacted, n) => Array.from({ length: n }, () => ({
+    cwdRaw, messages: [{ role: "user", textRedacted }, { toolUses: [{ name: "Read" }] }],
+  }));
+  const first = f.repo("toy-bell");
+  const headlessRuns = headlessRunsOf([...batch(first, "ring", 9), ...batch(first, "", 10), ...batch(f.repo("toy-chime"), "ring", 10)]);
+  const [bell, chime] = buildDigest({ sessions: [], headlessRuns }).projects;
+  assert.equal(bell.delegated.runs, 19);
+  assert.ok(!("automations" in bell));
+  assert.deepEqual(chime.automations, { count: 1, runs: 10, from: null, to: null });
+  assert.ok(!("delegated" in chime));
+});
+
+test("renamed clones group after the machine merge in either order", () => {
+  const machine = (label, month) => ({
+    sessions: [], headlessRuns: Array.from({ length: 10 }, (_, i) => ({
+      source: "codex", sha256: label + i, promptKey: i % 2 ? "orbit" : "turn",
+      product: { id: "origin:forge.invalid/" + label, label, rootCommits: ["a".repeat(40)] },
+      from: month + "-01", to: month + "-02", edits: [], commits: 0, checksRun: false,
+    })),
+  });
+  const a = machine("toy-old", "2026-01"), b = machine("toy-new", "2026-04");
+  const projects = (remotes) => buildDigest(mergeMachines({ sessions: [] }, remotes)).projects;
+  const rows = projects([a, b, a]);
+  assert.deepEqual(rows, projects([b, a]));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].repo, "toy-new");
+  assert.deepEqual(rows[0].automations, { count: 2, runs: 20, from: "2026-01", to: "2026-04" });
+});
+
+test("automation prompts stay off the wire and only counts and months reach either project list", async (t) => {
+  const f = fixture(t);
+  for (const label of ["toy-harp", "toy-flute"]) {
+    const cwd = f.repo(label, `https://forge.invalid/toys/${label}.git`);
+    for (let i = 0; i < 10; i++) f.log(label + i, cwd, { prompt: `plumchord ${i}` });
+  }
+  const pipe = new PassThrough();
+  const bytes = buffer(pipe);
+  await exportStream(f.read(), pipe);
+  const compressed = await bytes;
+  const wire = gunzipSync(compressed).toString();
+  assert.doesNotMatch(wire, /plumchord/);
+  assert.match(wire, /"promptKey":"[a-f0-9]{64}"/);
+  const parsed = mergeMachines({ sessions: [] }, [await readExport(Readable.from([compressed]))]);
+  const { projects } = buildDigest(parsed);
+  const input = narrativeInputFor(projects.slice(0, 1), [], { allProjects: projects });
+  assert.deepEqual(input.domainEvidence, []);
+  assert.equal(input.projects[0].repoLabel, null);
+  assert.deepEqual(input.projects[0].automations, { count: 1, runs: 10 });
+  const profile = rebuild(parsed, [{ repoLabel: "toy-harp" }]);
+  assert.deepEqual(assessAgainstLogs(profile, projects).issues, []);
+  assert.doesNotMatch(JSON.stringify([input, profile]), /plumchord|promptKey/);
+  const expected = { count: 1, runs: 10, from: "2026-03", to: "2026-04" };
+  for (const key of ["projects", "otherProjects"]) {
+    assert.deepEqual(profile[key][0].automations, expected);
+    profile[key][0].automations.extra = "private-extra";
+  }
+  const payload = buildPayload(profile);
+  assert.doesNotMatch(JSON.stringify(payload), /plumchord|promptKey|private-extra|toy-harp|toy-flute/);
+  for (const key of ["projects", "otherProjects"]) assert.deepEqual(payload[key][0].automations, expected);
+  for (const shareable of [true, false]) {
+    const md = renderMarkdown(profile, { shareable });
+    assert.equal(md.match(/1 automation.*10 runs/g)?.length, 2);
+    if (shareable) assert.doesNotMatch(md, /toy-harp|toy-flute/);
+  }
+});
+
+test("selection counts one session per automation regardless of run volume", () => {
+  const automated = { sessions: 0, automations: { count: 2, runs: 500 } };
+  const own = { sessions: 2 };
+  for (const pair of [[automated, own], [own, automated]]) {
+    assert.equal(selectRepresentatives(pair, 1)[0].selected, true);
+  }
+});
+
+test("automation counts distinguish unlabelled projects at finalize", () => {
+  const input = (runs) => ({ projects: [{ id: "p1", repoLabel: null, automations: { count: 1, runs } }] });
+  assert.equal(selectionDrift(input(10), input(10)), null);
+  assert.match(selectionDrift(input(10), input(11)), /p1/);
+});
+
+test("submit bounds automation claims across both lists with the same label", () => {
+  const facts = { count: 2, runs: 43, from: "2026-02", to: "2026-06" };
+  const logs = Array.from({ length: 2 }, () => ({ repo: "toy", automations: facts }));
+  const check = (automations) => assessAgainstLogs({ projects: [{ repoLabel: "toy", automations: facts }],
+    otherProjects: [{ repoLabel: "toy", automations }] }, logs);
+  assert.deepEqual(check(facts).issues, []);
+  assert.deepEqual(check({ ...facts, count: 1, runs: 10, to: "2026-03" }).issues, []);
+  for (const [field, value] of Object.entries({ runs: 44, count: 3, from: "2026-01", to: "2026-07" })) {
+    const result = check({ ...facts, [field]: value });
+    assert.equal(result.excessClaims, 1, field);
+    assert.match(result.issues[0], new RegExp("automations[.]" + field));
+  }
+  assert.ok(check({ count: -1 }).issues.length);
+  assert.ok(check({ runs: "43" }).issues.length);
+  assert.ok(check({ ...facts, from: "2026-13" }).issues.length);
+});
+
+test("both project lists ground automation counts and month bounds", () => {
+  const automations = { count: 17, runs: 327, from: "2026-02", to: "2026-06" };
+  for (const key of ["projects", "otherProjects"]) {
+    const g = assessGroundedness({ [key]: [{ automations }], summary: "17 automations and 327 runs from 2026-02 to 2026-06." });
+    assert.deepEqual(g.anomalies, []);
+  }
+});
 
 test("worktrees count against the main git root, temporary and unresolved runs only against headless totals", (t) => {
   const f = fixture(t);
