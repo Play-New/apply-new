@@ -25,6 +25,12 @@ const RESEARCH = new Set(["Read", "Grep", "Glob", "WebSearch", "WebFetch"]);
 const DELEGATION = new Set(["Task", "Agent"]);
 const CHECK_RE = /\b(eslint|tsc|typecheck|playwright|npm (run )?(build|test)|pnpm (build|test)|vitest|jest)\b/i;
 
+// The split is date-anchored, so a bursty history can leave one half with a
+// handful of sessions and the other with a hundred-plus. A direction tag needs
+// a floor per half, not per total: below this the halves are not comparable and
+// `shifts` reports the counts without deltas.
+export const MIN_SESSIONS_PER_HALF = 15;
+
 // Theme clusters for web queries — broad on purpose. The point is to surface
 // the cultural reading list, not to classify with precision.
 const TOPIC_RULES = [
@@ -149,9 +155,23 @@ function metricsFor(sessions) {
 function computeShifts(parsed, mid) {
   if (parsed.sessions.length < 4) return { available: false };
   const { early, late, midpoint } = splitHalves(parsed, mid);
-  if (!early.length || !late.length) return { available: false };
   const e = metricsFor(early);
   const l = metricsFor(late);
+  // Refuse a direction on an imbalanced split. The cut point stays where it
+  // is; only the claim is withheld. Counts travel with the refusal so a reader
+  // can see the imbalance the old code hid.
+  const thin = [];
+  if (e.sessions < MIN_SESSIONS_PER_HALF) thin.push(`early half (${e.sessions})`);
+  if (l.sessions < MIN_SESSIONS_PER_HALF) thin.push(`late half (${l.sessions})`);
+  if (thin.length) {
+    return {
+      available: false,
+      midpoint,
+      early: e,
+      late: l,
+      reason: `below the ${MIN_SESSIONS_PER_HALF}-sessions-per-half minimum: ${thin.join(", ")}`,
+    };
+  }
   return {
     available: true,
     midpoint,
