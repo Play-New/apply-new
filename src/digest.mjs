@@ -164,8 +164,13 @@ function originOf(main) {
   try { text = readLocal(main, join(main, ".git", "config"), 1 << 16); } catch { return null; }
   const m = text?.match(/\[remote "origin"\][^[]*?^\s*url\s*=\s*(\S+)/m);
   if (!m) return null;
-  return m[1].replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "").replace(/^([^/:]+):(?!\d)/, "$1/")
+  const origin = m[1].replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "").replace(/^([^/:]+):(?!\d)/, "$1/")
     .replace(/\.git\/?$/, "").replace(/\/+$/, "").toLowerCase();
+  // A file URL or local clone path can contain the account name.
+  if (/^"?(?:file:|[a-z]:[\\/])/i.test(m[1]) || !/^[^/\\:]+:/.test(m[1])) {
+    return createHash("sha256").update(origin).digest("hex");
+  }
+  return origin;
 }
 
 // The product a session belongs to: the main repository it ran in, while its
@@ -535,7 +540,7 @@ export function delegatedEvidence(session, product) {
 export function buildDigest(parsed) {
   const products = new Map();
   const roots = new Map();
-  const at = (s) => `${s.machine ?? ""}\0${s.cwdRaw || s.cwdRedacted || ""}`;
+  const at = (s) => `${s.machine ?? ""}\0${s.cwdKey || s.cwdRaw || s.cwdRedacted || ""}`;
 
   for (const s of parsed.sessions) {
     if (isEphemeralSession(s)) continue;
