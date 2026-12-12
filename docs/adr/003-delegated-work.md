@@ -7,9 +7,9 @@
 
 ## Decision
 
-Keep headless runs out of personal sessions. Credit each run in a non-temporary
-Git checkout to its product as delegated work. Keep the existing headless totals
-for all runs, including those outside repositories and in temporary folders.
+Keep headless runs out of personal sessions. Credit a run to its product as delegated
+work only if it calls a tool in a non-temporary Git checkout. Keep all runs in
+the overall headless totals.
 
 ## Context
 
@@ -26,7 +26,7 @@ flowchart TD
   A --> C[Headless runs]
   C --> D[Deduplicate by log hash]
   D --> E[Overall headless statistics]
-  D --> F[Non-temporary Git checkouts only]
+  D --> F[Runs with tool calls in non-temporary Git checkouts]
   F --> G[Delegated counts by product]
   B --> H[Personal evidence by product]
   H --> I[Select and report products]
