@@ -6,7 +6,7 @@ import { PassThrough, Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { mock } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { forAll, random, stamp, message } from "./property.mjs";
+import { forAll, random, stamp, message, product } from "./property.mjs";
 import { fixedWindow } from "../src/window.mjs";
 
 // The redactor captures the account once when the module loads.
@@ -62,7 +62,11 @@ forAll("Codex FileChange keeps only completed edit destinations", (r) => ({
 }, { runs: 40 });
 
 forAll("machine exports hide raw paths and preserve sessions", (r) =>
-  r.array(1, 5, () => ({ user: r.pick([account, `toy${word(r)}`]), folder: word(r), home: r.pick(["/home", "/Users"]) })),
+  r.array(1, 5, () => ({
+    user: r.pick([account, `toy${word(r)}`]),
+    folder: r.pick([word(r), `${account}-${word(r)}`, `${word(r)}-${account}`]),
+    home: r.pick(["/home", "/Users"]),
+  })),
 async (rows) => {
   const sessions = rows.map(({ user, folder, home }, i) => {
     const cwdRaw = `toy-missing${home}/${user}/work/${folder}`;
@@ -72,18 +76,24 @@ async (rows) => {
       messages: [{ ...message(stamp, redactText(`Check ${account} in ${cwdRaw}`)), model }] };
   });
   const files = sessions.map((s) => ({ relPath: s.files[0] }));
+  // Origin ids cross machines unchanged so they can join; the account here sits only in the label.
+  const headlessRuns = rows.map(({ folder }, i) => ({ folder: sessions[i].cwdRedacted, product: { ...product(folder), id: `origin:forge.invalid/toy${i}` } }));
   const stream = new PassThrough();
   const bytes = buffer(stream);
-  await exportStream({ root: sessions[0]?.cwdRaw, sessions, files }, stream);
+  await exportStream({ root: sessions[0]?.cwdRaw, sessions, files, headlessRuns }, stream);
   const compressed = await bytes;
   const wire = gunzipSync(compressed).toString();
   assert.ok(!wire.includes(account));
-  rows.forEach(({ user }, i) => {
-    assert.ok(!wire.includes(user));
-    assert.ok(!wire.includes(sessions[i].cwdRaw));
-  });
   const remote = await readExport(Readable.from([compressed]));
   assert.equal(remote.sessions.length, rows.length);
+  rows.forEach(({ user, folder }, i) => {
+    assert.ok(!wire.includes(user));
+    assert.ok(!wire.includes(sessions[i].cwdRaw));
+    const label = folder.replace(account, "⟨user⟩");
+    assert.equal(remote.products[remote.sessions[i].cwdKey].label, label);
+    assert.deepEqual(remote.headlessRuns[i].product, { ...product(label), id: `origin:forge.invalid/toy${i}` });
+    assert.equal(headlessRuns[i].product.label, folder);
+  });
   assert.equal(mergeMachines({ sessions: [] }, [remote]).sessions.length, rows.length);
 }, { runs: 36 });
 
