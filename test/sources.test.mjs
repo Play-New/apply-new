@@ -145,10 +145,10 @@ test("assembleProfile: authenticity note names its scope once a structural sourc
   assert.equal(p.authenticity.note, "screen, not proof; verifies full-capture sources only");
 });
 
-test("renderMarkdown: sources line + lower-bounds disclosure render when present", () => {
+test("renderMarkdown: sources table and lower bounds render when present", () => {
   const sources = [{ source: "claude-code", captureLevel: "full", sessions: 5, window: null, backend: null }];
   const md = renderMarkdown(assembleProfile(assembleArgs({ sources })));
-  assert.match(md, /Sources: claude-code \(full capture\) · 5 sessions read/);
+  assert.match(md, /\| claude-code \| full \| 5 \| — \| — \| — \| — \|/);
   assert.match(md, /lower bounds: logs rotate/);
 });
 

@@ -70,11 +70,11 @@ test("submit rebuilds the split from logs and sends counts without folders", () 
 
 test("Markdown explains the split and identifies the sessions behind each lens", () => {
   const md = renderMarkdown(rebuildFromLogs({}, logs(), { tz: "UTC" }));
-  assert.match(md, /Sources: codex .*3 sessions read, 1 attributed to products, 2 unattributed .*temporary folders.*7 headless runs set aside.*pi .*1 sub-agent session set aside/);
+  assert.match(md, /\| codex \| structural \| 3 \| 1 \| 2 \| 7 \| — \|/);
+  assert.match(md, /\| pi \| structural \| 3 \| 1 \| 2 \| — \| 1 \|/);
   assert.match(md, /6 sessions read, 2 attributed to products, 4 unattributed \(4 in temporary folders\)/);
-  for (const heading of ["How they use coding agents", "Prompting", "Practice intensity", "Trajectory", "Cognitive profile"]) {
-    assert.match(md, new RegExp(heading + "\\n[^\\n]*all 6 sessions read"));
-  }
+  assert.equal(md.match(/all 6 sessions read/g)?.length, 1);
+  assert.match(md, /## How this was measured[^]*Agent activity.*prompting.*practice intensity.*trajectory.*prompt length.*all 6 sessions read.*other cognitive tags.*attributed sessions/);
   assert.match(md, /Top 3 products: .*of attributed sessions/);
 });
 

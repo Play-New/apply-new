@@ -49,9 +49,9 @@ for (const command of ["generate", "finalize"]) {
 
     const read = (file) => readFileSync(join(dir, "out", file), "utf8");
     const local = read("profile.md");
-    assert.match(local, /p1 — amber-quill/);
+    assert.match(local, /### Project 1 [^]*Validation[^]*_\(amber-quill\)_/);
     assert.match(local, /Other projects \(inventory\)[^]*velvet-thorn/);
-    assert.match(local, /ink@example\.invalid · Thornvale · looking/);
+    assert.match(local, /looking · ink@example\.invalid · Thornvale/);
     assert.match(local, /Data processing\*\* · 2 products · 2 sessions/);
     assert.equal(local, renderMarkdown(JSON.parse(read("candidate.json"))));
 
@@ -61,14 +61,14 @@ for (const command of ["generate", "finalize"]) {
     assert.ok(share.includes(narrative.summary));
     assert.match(share, /## Domains\n- \*\*Data processing\*\* — Batch imports\n/);
     assert.equal(share, local
-      .replace("ink@example.invalid · Thornvale · ", "")
+      .replace(" · ink@example.invalid · Thornvale", "")
       .replace(" · 2 products · 2 sessions — Batch imports", " — Batch imports")
-      .replace("p1 — amber-quill", "p1")
+      .replace(" _(amber-quill)_", "")
       .replace(" _(velvet-thorn)_", ""));
-    assert.match(share, /2 sessions · 2 instructions · 2 products/);
-    assert.match(share, /## Representative projects[^]*p1[^]*stack: Python/);
-    assert.match(share, /## Other projects \(inventory\)[^]*1 sess/);
-    assert.match(share, /## Stack adopted\nPython/);
+    assert.match(share, /Sessions attributed to products \| 2 \|[^]*Products \| 2 \|[^]*Instructions \| 2 \|/);
+    assert.match(share, /## Representative projects[^]*### Project 1 [^]*stack: Python/);
+    assert.match(share, /### Other projects \(inventory\)[^]*1 session/);
+    assert.match(share, /## Stack adopted[^]*\*\*Languages\*\* · Python/);
   });
 }
 
@@ -85,6 +85,6 @@ test("sharing keeps the full stack and artifact label without exposing the file 
   assert.doesNotMatch(share, /mistwood|Q:|\\/);
   assert.match(share, /artifact: Validation report/);
   assert.match(share, /stack: Next\.js\/React, batch-validator\n/);
-  assert.match(share, /## Stack adopted\nNext\.js\/React, batch-validator\n/);
+  assert.match(share, /## Stack adopted[^]*\*\*Frameworks and libraries\*\* · Next\.js\/React\n- \*\*Other\*\* · batch-validator\n/);
   assert.deepEqual(profile, before);
 });

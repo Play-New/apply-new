@@ -77,11 +77,11 @@ test("summarizeSources: a source with only headless runs still gets its entry", 
     unattributed: { total: 0, temporaryFolder: 0 }, window: null, backend: null, headless: 4 });
 });
 
-test("renderMarkdown: the sources line says how many headless runs were set aside", () => {
+test("renderMarkdown: the sources table says how many headless runs were set aside", () => {
   const p = baseProfile();
   p.authenticity = { score: 100, note: "x" };
   p.sources = [{ source: "claude-code", captureLevel: "full", sessions: 394, window: null, backend: null, headless: 2795 }];
-  assert.match(renderMarkdown(p), /394 sessions read, 2795 headless runs set aside/);
+  assert.match(renderMarkdown(p), /\| claude-code \| full \| 394 \| — \| — \| 2795 \| — \|/);
 });
 
 test("assessAgainstLogs: a headless count above the re-derived one is an excess claim", () => {

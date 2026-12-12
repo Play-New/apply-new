@@ -423,7 +423,7 @@ test("CLI counts render alongside MCP for personal sessions and submit rebuilds 
   for (const file of ["narrative-input.json", "candidate.json"]) {
     assert.deepEqual(f.json(file).connectedTools.cli, { gh: 2 });
   }
-  assert.match(f.read("profile.md"), /### Connected tools[^]*MCP linear[^]*CLI gh · 2 calls/);
+  assert.match(f.read("profile.md"), /### Connected tools[^]*\| CLI \| gh \| 2 calls \|[^]*\| MCP \| linear \|/);
   for (const file of ["narrative-input.json", "candidate.json", "profile.md", "payload-preview.json"]) {
     assert.doesNotMatch(f.read(file), leak);
   }
