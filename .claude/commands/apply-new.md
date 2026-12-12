@@ -108,7 +108,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 9. **Tell them how to share or submit, when ready.** Do NOT submit yourself. Say:
    > "To share the report with someone, send only `out/profile.share.md`. Keep `out/profile.md` and `out/candidate.json` private."
    >
-   > "When you're ready to submit it to Play New, close this session and run `node bin/apply-new.mjs submit --yes` from this folder. The profile stays on your machine until you send it. You can also keep it just for yourself. To see exactly what would be sent first — repository names already stripped — run `node bin/apply-new.mjs submit --dry-run`: it writes `out/payload-preview.json` and sends nothing to Play New. If you opted into GitHub, the preview repeats those searches. If more than 48 hours have passed since preparation, regenerate before previewing or submitting."
+   > "The profile stays on your machine until you send it. You can also keep it just for yourself. The destination is Play New's intake unless you pass `--endpoint` or set `PLAYNEW_INTAKE_URL`. To check the destination and preview the profile with repository names stripped, run `node bin/apply-new.mjs submit --dry-run` from this folder. It writes `out/payload-preview.json` without submitting the profile. If you opted into GitHub, the preview repeats those searches. When you're ready to submit, close this session and run `node bin/apply-new.mjs submit --yes` with the same destination settings. If more than 48 hours have passed since preparation, regenerate before previewing or submitting."
 
    (If the candidate prefers the shorter `apply-new submit --yes`, they can `npm link` once from the repo — but `node bin/apply-new.mjs` works without any setup.)
 

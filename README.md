@@ -141,8 +141,8 @@ If you spot something we should change, [open an issue](https://github.com/Play-
 | `generate` *(default)* | full profile, locally |
 | `prepare` | write `out/narrative-input.json` for a manual narrative and save source choices |
 | `finalize --narrative-file out/narrative.json` | finalize after `prepare` |
-| `submit --dry-run` | write the exact outgoing payload to `out/payload-preview.json`, send nothing to Play New |
-| `submit --yes` | send to Play New |
+| `submit --dry-run` | show the destination and write the exact outgoing payload to `out/payload-preview.json`; send nothing |
+| `submit --yes` | send to Play New's intake, or to `--endpoint` / `PLAYNEW_INTAKE_URL` when set (the consent screen names the destination) |
 | `machines` | list the other computers this one can reach (Tailscale, `~/.ssh/config`) |
 | `export` | run by `--machine` over SSH: this machine's redacted session records on stdout |
 

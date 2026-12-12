@@ -101,7 +101,10 @@ export function readAttachment(path) {
 }
 
 export function endpointFor(endpoint) {
-  const url = new URL(endpoint || process.env.PLAYNEW_INTAKE_URL || DEFAULT_ENDPOINT);
+  return checkedEndpoint(new URL(endpoint || process.env.PLAYNEW_INTAKE_URL || DEFAULT_ENDPOINT));
+}
+
+function checkedEndpoint(url) {
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
     throw new Error(`refusing to send the profile to ${url.origin}: a remote endpoint must use https`);
@@ -109,10 +112,14 @@ export function endpointFor(endpoint) {
   return url;
 }
 
+export function destinationLabel(url) {
+  return url.href === DEFAULT_ENDPOINT ? `Play New (${url.host})` : `${url.host} (not Play New's intake)`;
+}
+
 // profile: the object submit checked, never re-read from disk, so an edit
 // made while the checks ran cannot leave unchecked.
 export async function submitProfile(profile, { endpoint } = {}) {
-  const url = endpointFor(endpoint);
+  const url = endpoint instanceof URL ? checkedEndpoint(endpoint) : endpointFor(endpoint);
   const payload = buildPayload(profile);
   const form = new FormData();
   form.append("profile", new Blob([JSON.stringify(payload)], { type: "application/json" }), "candidate.json");

@@ -20,7 +20,7 @@ const connectedTools = { github, mcp, customCalls: 17 };
 const contact = { email: "quill@example.invalid" };
 const leak = /phantom-|vaultworm/;
 
-function fixture(t) {
+function fixture(t, intakeUrl) {
   const dir = mkdtempSync(fileURLToPath(new URL(".tmp-tools-", import.meta.url)));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const logs = join(dir, "logs", "-sprout");
@@ -55,7 +55,8 @@ function fixture(t) {
       "--root", "logs", "--no-codex", "--no-opencode", "--no-pi", "--no-cursor", "--no-kimi",
       "--no-antigravity", "--no-gemini", "--name", "Quillix", "--email", contact.email, "--city", "Fernvale", "--status", "looking",
     ], { cwd: dir, encoding: "utf8", timeout: 15000, env: {
-      ...process.env, ANTHROPIC_API_KEY: "", DAYS_LATER: String(daysLater), FAKE_SEARCH: JSON.stringify(answers), HOME: dir, USERPROFILE: dir,
+      ...process.env, PLAYNEW_INTAKE_URL: intakeUrl, ANTHROPIC_API_KEY: "", DAYS_LATER: String(daysLater),
+      FAKE_SEARCH: JSON.stringify(answers), HOME: dir, USERPROFILE: dir,
     } });
     assert.equal(result.status, status, result.stderr + result.stdout);
     assert.doesNotMatch(result.stdout + result.stderr, leak);
@@ -109,6 +110,41 @@ test("prepare pins finalize and submit to the same instant even after new messag
   delete p.window.days;
   f.save("candidate.json", p);
   assert.match(f.cli(["submit", "--dry-run"], totals, 2).stderr, /regenerate.*oldest.*deleted/i);
+});
+
+test("submit names the same destination in consent and dry-run output", (t) => {
+  const f = fixture(t);
+  const hint = /Play New's intake unless you pass --endpoint or set PLAYNEW_INTAKE_URL/;
+  assert.match(f.cli(["prepare"]).stdout, hint);
+  f.save("narrative.json", f.narrative);
+  assert.match(f.cli(["finalize"]).stdout, hint);
+  const custom = f.cli(["submit", "--dry-run", "--endpoint", "https://intake.example.invalid/private-path"]).stdout;
+  const preview = f.read("payload-preview.json");
+  assert.doesNotMatch(custom, /submit to Play New|sent to Play New|private-path/);
+  assert.ok(custom.includes("About to submit to intake.example.invalid (not Play New's intake)"));
+  assert.ok(custom.includes("Nothing was sent to intake.example.invalid (not Play New's intake)."));
+  const standard = f.cli(["submit", "--dry-run"]).stdout;
+  assert.equal(f.read("payload-preview.json"), preview);
+  assert.ok(standard.includes("About to submit to Play New (dashboard.playnew.com)"));
+  assert.ok(standard.includes("Nothing was sent to Play New (dashboard.playnew.com)."));
+});
+
+test("submit --yes distinguishes a different intake on the default host before posting", (t) => {
+  const f = fixture(t, "https://dashboard.playnew.com/other-intake");
+  f.cli(["prepare"]);
+  f.save("narrative.json", f.narrative);
+  f.cli(["finalize"]);
+  const { stdout, stderr } = f.cli(["submit", "--yes"], totals, 1);
+  assert.match(stderr, /Unexpected network request/);
+  assert.ok(stdout.includes("About to submit to dashboard.playnew.com (not Play New's intake)"));
+  assert.doesNotMatch(stdout, /other-intake/);
+});
+
+test("submit rejects a remote HTTP endpoint before printing anything", (t) => {
+  const f = fixture(t);
+  const { stdout, stderr } = f.cli(["submit", "--dry-run", "--endpoint", "http://intake.example.invalid/x"], totals, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /remote endpoint must use https/);
 });
 
 test("submit explains the automation threshold only for excess delegated work", (t) => {
