@@ -21,6 +21,33 @@
 // re-computing groundedness and structure on the received JSON.
 
 import { connectedEntries } from "./agentic-literacy.mjs";
+import { sessionTotals } from "./profile.mjs";
+
+function checkSessionSplit(sources, vol, issues) {
+  // Older profiles only reported sessions read per source and sessions per product.
+  if (vol.sessionsRead == null && vol.unattributed == null &&
+      !sources.some((s) => s.attributed != null || s.unattributed != null)) return;
+  const count = (n) => Number.isSafeInteger(n) && n >= 0;
+  const seen = new Set();
+  let attributed = 0;
+  for (const s of sources) {
+    if (seen.has(s.source)) issues.push(`Duplicate session counts for ${s.source}`);
+    seen.add(s.source);
+    if (!count(s.sessions) || !count(s.attributed) || !count(s.unattributed?.total) ||
+        s.unattributed.total !== s.unattributed.temporaryFolder ||
+        s.sessions !== s.attributed + s.unattributed.total) {
+      issues.push(`${s.source}: sessions read must equal attributed sessions plus those in temporary folders`);
+      return;
+    }
+    attributed += s.attributed;
+  }
+  const totals = sessionTotals(sources);
+  if (!sources.length || !count(vol.sessionsRead) || vol.sessionsRead !== totals.sessionsRead || vol.sessions !== attributed ||
+      vol.unattributed?.total !== totals.unattributed.total ||
+      vol.unattributed?.temporaryFolder !== totals.unattributed.temporaryFolder) {
+    issues.push("volume.sessionsRead, volume.sessions and volume.unattributed must match the source totals");
+  }
+}
 
 export function assessStructure(profile) {
   const issues = [];
@@ -38,17 +65,15 @@ export function assessStructure(profile) {
     issues.push(`volume.sessions is ${vol.sessions} but per-project sessions sum to ${sessions}`);
   }
 
-  // Coverage invariant: the profile cannot contain more sessions than its
-  // sources captured (capture counts include ephemeral sessions the digest
-  // later drops, so capture is an upper bound on volume).
-  if (Array.isArray(profile?.sources) && profile.sources.length) {
-    const captured = profile.sources.reduce((n, s) => n + (Number(s.sessions) || 0), 0);
+  const sources = Array.isArray(profile?.sources) ? profile.sources : [];
+  if (sources.length) {
+    const captured = sources.reduce((n, s) => n + (Number(s.sessions) || 0), 0);
     if (vol.sessions != null && vol.sessions > captured) {
       issues.push(`volume.sessions is ${vol.sessions} but the sources block records only ${captured} sessions read`);
     }
   }
-  const subagents = Array.isArray(profile?.sources)
-    ? profile.sources.reduce((n, s) => n + (Number(s.subagentSessions) || 0), 0) : 0;
+  checkSessionSplit(sources, vol, issues);
+  const subagents = sources.reduce((n, s) => n + (Number(s.subagentSessions) || 0), 0);
   if ((vol.subagentSessions ?? 0) !== subagents) {
     issues.push(`volume.subagentSessions is ${vol.subagentSessions ?? 0} but the sources sum to ${subagents}`);
   }
@@ -172,6 +197,25 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   const excess = (msg) => { issues.push(msg); excessClaims++; };
 
   const vol = profile?.volume ?? {};
+  if (opts.sources) {
+    const fresh = new Map(opts.sources.map((s) => [s.source, s]));
+    const check = (field, n, actual = 0) => {
+      if (n > actual) excess(`${field} claims ${n}, logs show ${actual}`);
+    };
+    const checkReasons = (field, claimed, actual) => {
+      check(`${field}.unattributed.total`, claimed?.total, actual?.total);
+      check(`${field}.unattributed.temporaryFolder`, claimed?.temporaryFolder, actual?.temporaryFolder);
+    };
+    const totals = sessionTotals(opts.sources);
+    check("volume.sessionsRead", vol.sessionsRead, totals.sessionsRead);
+    checkReasons("volume", vol.unattributed, totals.unattributed);
+    for (const s of profile?.sources ?? []) {
+      const current = fresh.get(s.source);
+      check(`${s.source}.sessions`, s.sessions, current?.sessions);
+      check(`${s.source}.attributed`, s.attributed, current?.attributed);
+      checkReasons(s.source, s.unattributed, current?.unattributed);
+    }
+  }
   if (opts.connectedTools && profile?.connectedTools) {
     const fresh = new Map(connectedEntries(opts.connectedTools));
     for (const [field, n] of connectedEntries(profile.connectedTools)) {

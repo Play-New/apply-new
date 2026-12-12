@@ -432,7 +432,7 @@ async function cmdSubmit() {
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
     const intensity = computeIntensity(parsed, { tz });
-    const logs = assessAgainstLogs(profile, digest.projects, { connectedTools: outgoing.connectedTools, intensity, headless: parsed.headless, subagentIds: parsed.subagentIds });
+    const logs = assessAgainstLogs(profile, digest.projects, { sources: outgoing.sources, connectedTools: outgoing.connectedTools, intensity, headless: parsed.headless, subagentIds: parsed.subagentIds });
     issues.push(...logs.issues);
     excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);

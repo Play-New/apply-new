@@ -73,7 +73,8 @@ test("summarizeSources: a source with only headless runs still gets its entry", 
   const s = { sessionId: "a", source: "claude-code", firstTs: "2026-05-01T10:00:00Z" };
   const out = summarizeSources({ sessions: [s], headless: { codex: 4 } });
   const cx = out.find((e) => e.source === "codex");
-  assert.deepEqual(cx, { source: "codex", captureLevel: "structural", sessions: 0, window: null, backend: null, headless: 4 });
+  assert.deepEqual(cx, { source: "codex", captureLevel: "structural", sessions: 0, attributed: 0,
+    unattributed: { total: 0, temporaryFolder: 0 }, window: null, backend: null, headless: 4 });
 });
 
 test("renderMarkdown: the sources line says how many headless runs were set aside", () => {

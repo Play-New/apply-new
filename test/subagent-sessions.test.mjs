@@ -52,7 +52,8 @@ for (const [kind, source, originator] of [["review", review, "codex_exec"], ["th
     assert.deepEqual(parsed.headlessRuns, []);
     assert.equal(buildDigest(parsed).projectCount, 0);
     assert.deepEqual(summarizeSources(parsed), [
-      { source: "codex", captureLevel: "structural", sessions: 0, window: null, backend: null, subagentSessions: 1 },
+      { source: "codex", captureLevel: "structural", sessions: 0, attributed: 0, unattributed: { total: 0, temporaryFolder: 0 },
+        window: null, backend: null, subagentSessions: 1 },
     ]);
   });
 }

@@ -35,6 +35,8 @@ test("summarizeSources: one entry per source, with capture level and month windo
     source: "claude-code",
     captureLevel: "full",
     sessions: 3,
+    attributed: 3,
+    unattributed: { total: 0, temporaryFolder: 0 },
     window: { from: "2026-04", to: "2026-06" },
     backend: null,
   });
