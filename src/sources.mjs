@@ -85,6 +85,8 @@ export function readAllSources({ claudeRoot, sources }) {
 
   // Set aside per source, before merging: file paths are relative to each
   // source's own root, so two sources can share one.
+  // Generate and submit both read through here, so the profile and its
+  // re-derivation set aside the same headless runs and sub-agent sessions.
   const headless = {};
   const runs = [];
   const children = new Map();
