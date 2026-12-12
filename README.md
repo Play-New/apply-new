@@ -42,6 +42,10 @@ The tool reads every supported agent CLI it finds on your machine and folds them
 
 Every source normalizes into the same session model, so all the lenses below read them identically. Headless runs (Claude Code started by code, through the Agent SDK or `claude -p`) are pipelines, not a person at work: they are set aside before any lens reads the logs, and the `sources` block discloses how many there were. Each `--<source>-root <dir>` flag overrides the default location. What never gets opened per source (credential files, config, telemetry) is enumerated in [PRIVACY.md](PRIVACY.md). ChatGPT / Claude.ai exports are on the roadmap.
 
+### Other machines
+
+If you run agents on more than one computer, for example a laptop and a remote development box, name each other machine with `--machine user@host` (repeatable); `node bin/apply-new.mjs machines` lists the ones this computer can reach through Tailscale or `~/.ssh/config`. Over SSH, apply-new copies itself to a temporary folder on that machine, reads that machine's logs there with the same sources and the same redaction, and sends back only the redacted session records and, per working folder, the repository identity and declared stack. Raw logs never leave the machine that holds them, and the folder is removed when the read ends. A session synced to two machines counts once; the same repository on two machines (same `origin`) is one project. The other machine needs Node 20 or newer and a POSIX shell. The list is saved in `out/machines.json`, so `finalize` and `submit` read the same machines; the profile says how many machines were read.
+
 ## What we look at
 
 Six lenses, all built from your logs.
@@ -99,6 +103,8 @@ If you spot something we should change, [open an issue](https://github.com/Play-
 | `finalize --narrative-file out/narrative.json` | finalize after `prepare` |
 | `submit --dry-run` | write the exact outgoing payload to `out/payload-preview.json`, send nothing |
 | `submit --yes` | send to Play New |
+| `machines` | list the other computers this one can reach (Tailscale, `~/.ssh/config`) |
+| `export` | run by `--machine` over SSH: this machine's redacted session records on stdout |
 
 All commands run as `node bin/apply-new.mjs <sub>` or as `apply-new <sub>` after `npm link`. Common flags: `--name`, `--email`, `--city`, `--status`, `--top N` (force the project count; default is adaptive 3–5), `--root <dir>`, the per-source roots and opt-outs from the Sources table above, `--tz <IANA zone>` (bucket the day-based counts — active days, streak — in your timezone instead of the UTC default; the zone you choose is recorded in the profile, which is also why UTC is the default: a zone names a place, and nothing location-shaped should leave your machine unless you opt in). Without Claude Code, set `ANTHROPIC_API_KEY` and the narrative goes through the API instead of your subscription — note that on this path the narrative input (usage counts, project labels and types, stack names, sampled prompts; no README, commit or other project text) is sent to api.anthropic.com under your own key, before any name-stripping; the tool warns when this happens, and an explicit `--narrative-file` always takes precedence over the key. The subscription and manual paths stay fully local until submit. Details in [PRIVACY.md](PRIVACY.md).
 

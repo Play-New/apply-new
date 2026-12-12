@@ -9,6 +9,9 @@
 //   apply-new prepare              # only emit out/narrative-input.json (no narrative)
 //   apply-new finalize             # finalize using --narrative-file out/narrative.json
 //   apply-new submit               # POST out/candidate.json to Play New intake
+//   apply-new machines             # list machines this one can reach (Tailscale, ~/.ssh/config)
+//   apply-new export               # used over SSH by another machine: this machine's
+//                                  # redacted session records, gzipped, on stdout
 //
 // Everything generated lands in ./out — one folder to inspect, one to delete,
 // one line of .gitignore. Nothing is written to the repo root.
@@ -20,6 +23,8 @@
 //                                  # (default: adaptive, 3 to 5)
 //   --tz Europe/Rome               # timezone for day-based counts (activeDays,
 //                                  # streak). Default UTC; recorded in the profile.
+//   --machine user@host            # also read another machine over SSH (repeatable).
+//                                  # Saved in out/machines.json for finalize and submit.
 //   --narrative-file narrative.json
 //   --endpoint https://...         # override PLAYNEW_INTAKE_URL for submit
 //
@@ -52,6 +57,7 @@ import { computeIntensity } from "../src/intensity.mjs";
 import { computeDistribution } from "../src/distribution.mjs";
 import { DEFAULT_TZ } from "../src/days.mjs";
 import { rebuildFromLogs } from "../src/rebuild.mjs";
+import { readMachines, mergeMachines, exportStream, validTarget, discoverMachines } from "../src/machines.mjs";
 
 // Friendly Node floor (package.json `engines` is advisory only when invoked
 // as `node bin/apply-new.mjs`). Imports hoist and evaluate before this line
@@ -66,7 +72,7 @@ if (nodeMajor < 20) {
   process.exit(1);
 }
 
-const SUB_COMMANDS = new Set(["generate", "prepare", "finalize", "submit"]);
+const SUB_COMMANDS = new Set(["generate", "prepare", "finalize", "submit", "machines", "export"]);
 
 const argv = process.argv.slice(2);
 const sub = argv[0] && !argv[0].startsWith("--") ? argv[0] : "generate";
@@ -79,6 +85,7 @@ const flag = (n, d = null) => {
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d;
 };
 const has = (n) => argv.includes(`--${n}`);
+const flags = (n) => argv.flatMap((a, i) => (a === `--${n}` && argv[i + 1] && !argv[i + 1].startsWith("--") ? [argv[i + 1]] : []));
 const tryGit = (k) => { try { return execFileSync("git", ["config", k], { encoding: "utf8", timeout: 10_000 }).trim() || null; } catch { return null; } };
 
 // The `sources` shape readAllSources() expects, read from CLI flags. Called
@@ -96,6 +103,40 @@ function sourceFlags() {
     antigravity: { root: flag("antigravity-root"), disabled: has("no-antigravity") },
     gemini: { root: flag("gemini-root"), disabled: has("no-gemini") },
   };
+}
+
+// The same source switches, for another machine: names only, never a root,
+// since a root is a path on this machine.
+function sourceSwitches() {
+  const off = ["opencode", "codex", "pi", "cursor", "kimi", "antigravity", "gemini"].filter((s) => has(`no-${s}`));
+  return has("opencode-json") ? [...off, "opencode-json"] : off;
+}
+
+// The other machines this run reads. prepare and generate take them from
+// --machine and save the list in out/machines.json; finalize and submit read
+// that list unless --machine is given, so every step reads the same machines.
+const MACHINES_FILE = "machines.json";
+function machineTargets(out, { save }) {
+  let targets = flags("machine");
+  const file = join(out, MACHINES_FILE);
+  if (!targets.length && !save && existsSync(file)) targets = JSON.parse(readFileSync(file, "utf8"));
+  const bad = targets.filter((t) => !validTarget(t));
+  if (bad.length) {
+    console.error(`Not an SSH destination: ${bad.join(", ")} (expected host or user@host).`);
+    process.exit(2);
+  }
+  if (save) writeFileSync(file, JSON.stringify(targets, null, 2) + "\n");
+  return targets;
+}
+
+async function withMachines(parsed, targets) {
+  if (!targets.length) return mergeMachines(parsed, []);
+  console.log(`      other machines: ${targets.join(", ")} (each reduces its own logs; raw logs stay there) ...`);
+  const started = Date.now();
+  const remotes = await readMachines(targets, { toolDir: join(import.meta.dirname, ".."), noSources: sourceSwitches() });
+  remotes.forEach((r, i) => console.log(`      ${targets[i]}: ${r.sessions.length} sessions`));
+  console.log(`      read in ${Math.round((Date.now() - started) / 1000)} s`);
+  return mergeMachines(parsed, remotes);
 }
 
 // Validate --tz up front, before reading any logs — an unknown zone should fail
@@ -126,7 +167,8 @@ async function loadProfileInputs(out) {
   // Sources: claude-code is always read; opencode is folded in unless
   // --no-opencode says otherwise. --opencode-json forces the JSON backend
   // over the default sqlite (more complete but slower on huge logs).
-  const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
+  const parsed = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }),
+    machineTargets(out, { save: sub === "prepare" || sub === "generate" }));
   console.log(`      claude-code: ${parsed.sessions.filter(s => s.source === "claude-code").length} sessions`);
   for (const [source, n] of Object.entries(parsed.headless ?? {})) {
     console.log(`      ${source}: ${n} headless runs set aside (SDK or claude -p, not counted as sessions)`);
@@ -176,7 +218,8 @@ async function loadProfileInputs(out) {
   const intensity = computeIntensity(parsed, { tz });
   const distribution = computeDistribution(projects);
   const sources = summarizeSources(parsed);
-  return { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, out };
+  const machines = parsed.machines;
+  return { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines, out };
 }
 
 function resolveContact() {
@@ -201,7 +244,7 @@ function writeProfile(out, profile) {
 async function cmdGenerate() {
   const out = outDir();
   console.log(`\napply-new generate\n`);
-  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources } = await loadProfileInputs(out);
+  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines } = await loadProfileInputs(out);
   const { contact, errors } = resolveContact();
   if (errors.length) {
     console.error("\nMissing contact fields:");
@@ -231,7 +274,7 @@ async function cmdGenerate() {
 
   console.log(`[5/5] Assembling and saving ...\n`);
   writeProfile(out, assembleWithGroundedness({
-    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources,
+    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
 }
@@ -270,7 +313,7 @@ async function cmdFinalize() {
     console.error(`Missing ${narrativeFile}. Run apply-new prepare first, then write ${OUT_DIR}/narrative.json.`);
     process.exit(2);
   }
-  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources } = await loadProfileInputs(out);
+  const { parsed, fingerprint, forensics, projects, selected, enrichments, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines } = await loadProfileInputs(out);
   const { contact, errors } = resolveContact();
   if (errors.length) {
     console.error("\nMissing contact fields:");
@@ -295,7 +338,7 @@ async function cmdFinalize() {
   }
   const { narrative } = await generateNarrative(selected, enrichments, { overrideFile: narrativeFile, ...narrativeArgs });
   writeProfile(out, assembleWithGroundedness({
-    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources,
+    contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, intensity, distribution, sources, machines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
 }
@@ -319,7 +362,7 @@ async function cmdSubmit() {
   // exist: a Codex-only candidate has no Claude Code folder.
   let root = flag("root", join(homedir(), ".claude", "projects"));
   if (flag("project")) root = join(root, flag("project"));
-  const parsed = readAllSources({ claudeRoot: root, sources: sourceFlags() });
+  const parsed = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }), machineTargets(outDir(), { save: false }));
   const sessionsRead = parsed.sessions.length;
   const tz = profile.intensity?.timezone || DEFAULT_TZ;
   // What leaves: the file's prose, project choice and artifacts over numbers
@@ -459,5 +502,23 @@ async function cmdSubmit() {
   }
 }
 
-const main = { generate: cmdGenerate, prepare: cmdPrepare, finalize: cmdFinalize, submit: cmdSubmit }[sub];
+// Run on another machine, over SSH, by withMachines: only the export goes to
+// stdout, so nothing else may print there.
+async function cmdExport() {
+  const parsed = readAllSources({ claudeRoot: join(homedir(), ".claude", "projects"), sources: sourceFlags() });
+  await exportStream(parsed, process.stdout);
+}
+
+async function cmdMachines() {
+  const found = discoverMachines();
+  if (!found.length) {
+    console.log("No other machine found in Tailscale or ~/.ssh/config. Name one with --machine user@host.");
+    return;
+  }
+  console.log("Machines this one can try to reach (online Tailscale peers, then ~/.ssh/config hosts):");
+  for (const m of found) console.log(`  ${m.name}${m.user ? `  (ssh user ${m.user})` : ""}  · ${m.via}`);
+  console.log("\nRead the ones you work on with  --machine user@host  (repeatable). Each reduces its own logs over SSH.");
+}
+
+const main = { generate: cmdGenerate, prepare: cmdPrepare, finalize: cmdFinalize, submit: cmdSubmit, export: cmdExport, machines: cmdMachines }[sub];
 main().catch((e) => { console.error("Error:", e.message); process.exit(1); });
