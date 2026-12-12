@@ -46,7 +46,7 @@ import { computeForensics } from "../src/forensics.mjs";
 import { buildDigest } from "../src/digest.mjs";
 import { enrichRepo, describeContextGaps } from "../src/enrich.mjs";
 import { generateNarrative, narrativeInputFor, selectionDrift } from "../src/profile-llm.mjs";
-import { profileWindow, selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure } from "../src/profile.mjs";
+import { profileWindow, selectRepresentatives, assembleProfile, renderMarkdown, summarizeSources, subagentDisclosure, retentionNotice } from "../src/profile.mjs";
 import { buildContact } from "../src/contact.mjs";
 import { submitProfile, buildPayload, readAttachment } from "../src/submit.mjs";
 import { buildTrajectory } from "../src/trajectory.mjs";
@@ -59,7 +59,7 @@ import { computeIntensity } from "../src/intensity.mjs";
 import { computeDistribution } from "../src/distribution.mjs";
 import { DEFAULT_TZ } from "../src/days.mjs";
 import { rebuildFromLogs } from "../src/rebuild.mjs";
-import { readMachines, mergeMachines, exportStream, validTarget, discoverMachines } from "../src/machines.mjs";
+import { readMachines, mergeMachines, exportStream, validTarget, discoverMachines, claudeRetentionDays } from "../src/machines.mjs";
 
 // Friendly Node floor (package.json `engines` is advisory only when invoked
 // as `node bin/apply-new.mjs`). Imports hoist and evaluate before this line
@@ -168,6 +168,12 @@ const outDir = () => {
   return out;
 };
 
+function readForReport(claudeRoot) {
+  const parsed = readAllSources({ claudeRoot, sources: sourceFlags() });
+  parsed.retentionDays = claudeRetentionDays();
+  return parsed;
+}
+
 async function loadProfileInputs(out) {
   let root = flag("root", join(homedir(), ".claude", "projects"));
   if (flag("project")) root = join(root, flag("project"));
@@ -177,7 +183,7 @@ async function loadProfileInputs(out) {
   // Sources: claude-code is always read; opencode is folded in unless
   // --no-opencode says otherwise. --opencode-json forces the JSON backend
   // over the default sqlite (more complete but slower on huge logs).
-  const parsed = await withMachines(readAllSources({ claudeRoot: root, sources: sourceFlags() }),
+  const parsed = await withMachines(readForReport(root),
     machineTargets(out, { save: sub === "prepare" || sub === "generate" }));
   console.log(`      claude-code: ${parsed.sessions.filter(s => s.source === "claude-code").length} sessions`);
   for (const [source, n] of Object.entries(parsed.headless ?? {})) {
@@ -246,6 +252,11 @@ function resolveContact() {
   return { contact, errors };
 }
 
+function writeNarrativeInput(out, input, parsed) {
+  writeFileSync(join(out, "narrative-input.json"), JSON.stringify(input, null, 2));
+  if (parsed.shortRetentionMachines) console.log(retentionNotice(parsed.shortRetentionMachines, parsed.machines));
+}
+
 function writeProfile(out, profile) {
   writeFileSync(join(out, "candidate.json"), JSON.stringify(profile, null, 2));
   const md = renderMarkdown(profile);
@@ -282,7 +293,7 @@ async function cmdGenerate() {
     compactionSummaries: parsed.compactionSummaries,
   });
   if (!narrative) {
-    writeFileSync(join(out, "narrative-input.json"), JSON.stringify(input, null, 2));
+    writeNarrativeInput(out, input, parsed);
     console.log(`      no narrative yet (no API key, no --narrative-file).`);
     console.log(`      Inside Claude Code:  /apply-new   (writes ${OUT_DIR}/narrative.json and finalizes)`);
     console.log(`      Manual:  write ${OUT_DIR}/narrative.json, then  apply-new finalize`);
@@ -292,6 +303,7 @@ async function cmdGenerate() {
   console.log(`[5/5] Assembling and saving ...\n`);
   writeProfile(out, assembleWithGroundedness({
     contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines,
+    shortRetentionMachines: parsed.shortRetentionMachines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
 }
@@ -318,7 +330,7 @@ async function cmdPrepare() {
     allProjects: projects,
     compactionSummaries: parsed.compactionSummaries,
   });
-  writeFileSync(join(out, "narrative-input.json"), JSON.stringify(input, null, 2));
+  writeNarrativeInput(out, input, parsed);
   console.log(`Wrote ${OUT_DIR}/narrative-input.json.`);
   console.log(`Next: write ${OUT_DIR}/narrative.json (rules in the slash command), then  apply-new finalize`);
 }
@@ -358,6 +370,7 @@ async function cmdFinalize() {
   const { narrative } = await generateNarrative(selected, enrichments, { overrideFile: narrativeFile, ...narrativeArgs });
   writeProfile(out, assembleWithGroundedness({
     contact, projects, narrative, fingerprint, forensics, trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines,
+    shortRetentionMachines: parsed.shortRetentionMachines,
     manifestHash: fingerprint.manifest.bundleHash,
   }));
 }
@@ -526,7 +539,7 @@ async function cmdSubmit() {
 // Run on another machine, over SSH, by withMachines: only the export goes to
 // stdout, so nothing else may print there.
 async function cmdExport() {
-  const parsed = readAllSources({ claudeRoot: join(homedir(), ".claude", "projects"), sources: sourceFlags() });
+  const parsed = readForReport(join(homedir(), ".claude", "projects"));
   await exportStream(parsed, process.stdout);
 }
 

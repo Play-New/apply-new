@@ -232,7 +232,7 @@ export function profileWindow(projects) {
   return { from: froms[0] || null, to: tos.at(-1) || null };
 }
 
-export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines }) {
+export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines, shortRetentionMachines }) {
   const selected = projects.filter((p) => p.selected);
   const others = projects.filter((p) => !p.selected);
   const subagentSessions = (sources ?? []).reduce((n, s) => n + (s.subagentSessions ?? 0), 0);
@@ -258,6 +258,8 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
     // What was read, at what capture level — the profile's own honesty about
     // its inputs. Spread keeps the old shape byte-identical when absent.
     ...(sources?.length ? { sources } : {}),
+    // Local settings describe coverage and stay outside the submitted log claims.
+    ...(shortRetentionMachines ? { shortRetentionMachines } : {}),
     summary: narrative?.summary || null,
     // Aggregate fields of work, derived by the LLM from per-product evidence.
     // Counts, not names: each entry is { label, products, sessions, note? }.
@@ -347,6 +349,11 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 const counted = (n, noun, plural = noun + "s") => `${n} ${n === 1 ? noun : plural}`;
 
 export const subagentDisclosure = (n) => `${counted(n, "sub-agent session")} set aside`;
+
+export function retentionNotice(short, machines = 1) {
+  const where = machines === 1 ? "this machine" : `${short} of ${machines} machines`;
+  return `Claude Code keeps transcripts for 30 days or less on ${where}. To keep more, set cleanupPeriodDays above 30 in ~/.claude/settings.json.`;
+}
 
 function keyNumbers(p, L) {
   const u = p.agenticLiteracy?.uses;
@@ -584,6 +591,7 @@ function appendix(p, L, shareable) {
     }
   }
   logConsistency(p.authenticity, L);
+  if (p.shortRetentionMachines) L.push(`\n${retentionNotice(p.shortRetentionMachines, v.machines)}`);
   if (p.sources?.length) {
     L.push("\nWindow and counts are lower bounds: logs rotate and old sessions are pruned.");
     if ((v.machines ?? 1) === 1) L.push("Work done on other machines is not in this profile.");
