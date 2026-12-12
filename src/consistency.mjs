@@ -128,6 +128,25 @@ export function assessStructure(profile) {
   return { issues };
 }
 
+const delegatedCounts = ["runs", "commits", "editedFiles"];
+
+function addDelegated(row, d) {
+  if (!d) return;
+  const sum = row.delegated ??= { runs: 0, commits: 0, editedFiles: 0, checksRun: 0 };
+  for (const key of delegatedCounts) sum[key] += d[key] ?? 0;
+  if (d.checksRun) sum.checksRun++;
+  if (d.from && (!sum.from || d.from < sum.from)) sum.from = d.from;
+  if (d.to && (!sum.to || d.to > sum.to)) sum.to = d.to;
+}
+
+function validDelegated(d) {
+  const month = (v) => v == null || (typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v));
+  return typeof d === "object" && !Array.isArray(d) &&
+    delegatedCounts.every((key) => d[key] == null || (Number.isSafeInteger(d[key]) && d[key] >= 0)) &&
+    (d.checksRun == null || typeof d.checksRun === "boolean") &&
+    month(d.from) && month(d.to) && (!d.from || !d.to || d.from <= d.to);
+}
+
 // The submit gate, as one pure function so every consumer (submit --yes,
 // submit --dry-run) blocks on exactly the same conditions. An UNSCORED
 // groundedness (fewer than 4 checkable anchors in the prose) blocks like a
@@ -165,9 +184,12 @@ function byLabel(digestProjects) {
   for (const p of digestProjects ?? []) {
     const d = out.get(p.repo);
     if (!d) {
-      out.set(p.repo, structuredClone(p));
+      const { delegated, ...copy } = structuredClone(p);
+      addDelegated(copy, delegated);
+      out.set(p.repo, copy);
       continue;
     }
+    addDelegated(d, p.delegated);
     d.sessions = (d.sessions || 0) + (p.sessions || 0);
     d.landing = { ...d.landing, commits: (d.landing?.commits || 0) + (p.landing?.commits || 0) };
     const a = d.orchestration, b = p.orchestration;
@@ -247,14 +269,18 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   // Rows sharing a label are checked together: their summed claims against
   // the summed logs, so two rows cannot both claim one repository's work.
   const claims = new Map();
-  for (const p of profile?.projects ?? []) {
+  const inventory = (profile?.otherProjects ?? []).filter((p) => p.delegated != null);
+  for (const p of [...(profile?.projects ?? []), ...inventory]) {
+    const id = p.id ?? "inventory";
     if (!p.repoLabel) {
-      issues.push(`${p.id}: repoLabel removed, so its claims cannot be re-verified against the logs`);
+      issues.push(`${id}: repoLabel removed, so its claims cannot be re-verified against the logs`);
       continue;
     }
     const c = claims.get(p.repoLabel) ?? { ids: [], sessions: 0, commits: 0, orch: null };
     claims.set(p.repoLabel, c);
-    c.ids.push(p.id);
+    c.ids.push(id);
+    if (p.delegated != null && !validDelegated(p.delegated)) issues.push(`${id}: invalid delegated work`);
+    else addDelegated(c, p.delegated);
     c.sessions += Number(p.sessions) || 0;
     c.commits += Number(p.landing?.commits) || 0;
     const co = p.metrics?.orchestration;
@@ -279,6 +305,16 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
     }
     if (c.commits > (d.landing?.commits || 0)) {
       excess(`${who}: claims ${c.commits} commits, logs show ${d.landing?.commits ?? 0}`);
+    }
+    if (c.delegated) {
+      const actual = d.delegated ?? {};
+      for (const key of [...delegatedCounts, "checksRun"]) {
+        if (c.delegated[key] > (actual[key] ?? 0)) {
+          excess(`${who}: delegated.${key} claims ${c.delegated[key]}, logs show ${actual[key] ?? 0}`);
+        }
+      }
+      if (c.delegated.from && (!actual.from || c.delegated.from < actual.from)) excess(`${who}: delegated.from precedes the logs`);
+      if (c.delegated.to && (!actual.to || c.delegated.to > actual.to)) excess(`${who}: delegated.to exceeds the logs`);
     }
     // Orchestration counts, same one-directional gate. dispatchCommands is
     // matcher-derived, so a tool update that tightens dispatch detection also

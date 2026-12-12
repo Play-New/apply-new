@@ -17,6 +17,7 @@ import { median } from "./stats.mjs";
 
 export function computeDistribution(projects) {
   if (!projects?.length) return null;
+  projects = projects.filter((p) => p.sessions);
   const counts = projects.map((p) => p.sessions ?? 0).sort((a, b) => b - a);
   const products = counts.length;
   const sessions = counts.reduce((a, b) => a + b, 0);

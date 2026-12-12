@@ -156,6 +156,14 @@ function collectSupportPool(profile) {
   addText(profile?.window?.to);
 
   // Per project structured facts
+  for (const { delegated } of [...(profile?.projects ?? []), ...(profile?.otherProjects ?? [])]) {
+    if (!delegated) continue;
+    addNumber(delegated.runs);
+    addNumber(delegated.commits);
+    addNumber(delegated.editedFiles);
+    addText(delegated.from);
+    addText(delegated.to);
+  }
   for (const p of profile?.projects ?? []) {
     addNumber(p.sessions);
     addNumber(p?.landing?.commits);

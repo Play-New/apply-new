@@ -32,10 +32,16 @@ const TYPE_WEIGHT = {
 const primary = (p) => p.type?.[0] || "exploration";
 const typeWeight = (p) => TYPE_WEIGHT[primary(p)] ?? 0.5;
 
+// For selection alone, two batch runs weigh as much as one session, with full credit for commit calls and one edit per distinct file.
+const activityVolume = (p) => (p.sessions || 0) + (p.delegated?.runs ?? 0) / 2;
+const commitVolume = (p) => (p.landing?.commits || 0) + (p.delegated?.commits ?? 0);
+const editVolume = (p) => (p.mutations || 0) + (p.delegated?.editedFiles ?? 0);
+const lastMonth = (p) => !p.to || p.delegated?.to > p.to ? p.delegated?.to : p.to;
+
 // "Recent" = last 2 months of the candidate's own window, not a fixed date.
 // Returns a "YYYY-MM" cutoff or null if the projects don't carry a usable end.
 function recencyCutoff(projects) {
-  const tos = projects.map((p) => p.to).filter(Boolean).sort();
+  const tos = projects.map(lastMonth).filter(Boolean).sort();
   if (!tos.length) return null;
   const [y, m] = tos.at(-1).split("-").map(Number);
   if (!Number.isFinite(y) || !Number.isFinite(m)) return null;
@@ -43,7 +49,7 @@ function recencyCutoff(projects) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-const isRecent = (p, recentSince) => !!(recentSince && p.to && p.to >= recentSince);
+const isRecent = (p, recentSince) => recentSince && lastMonth(p) >= recentSince;
 
 // Months spanned by a project, from "YYYY-MM" bounds (inclusive, min 1).
 function spanMonths(p) {
@@ -58,9 +64,9 @@ function spanMonths(p) {
 function normalizers(projects) {
   const max = (f) => Math.max(1, ...projects.map(f));
   return {
-    sessions: max((p) => p.sessions || 0),
-    commits: max((p) => p.landing?.commits || 0),
-    mutations: max((p) => p.mutations || 0),
+    sessions: max(activityVolume),
+    commits: max(commitVolume),
+    mutations: max(editVolume),
     span: max(spanMonths),
   };
 }
@@ -69,9 +75,9 @@ function normalizers(projects) {
 // are applied at selection time so the same score drives adaptiveCount cleanly.
 function significance(p, nrm) {
   let s =
-    W.sessions * ((p.sessions || 0) / nrm.sessions) +
-    W.commits * ((p.landing?.commits || 0) / nrm.commits) +
-    W.mutations * ((p.mutations || 0) / nrm.mutations) +
+    W.sessions * (activityVolume(p) / nrm.sessions) +
+    W.commits * (commitVolume(p) / nrm.commits) +
+    W.mutations * (editVolume(p) / nrm.mutations) +
     W.span * (spanMonths(p) / nrm.span) +
     W.type * typeWeight(p);
   if (p.landing?.checksRun) s += CHECKS_BONUS;
@@ -276,6 +282,7 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
       domain: nById(i).domain || null,
       span: { from: p.from, to: p.to },
       sessions: p.sessions,
+      ...(p.delegated ? { delegated: p.delegated } : {}),
       did: nById(i).did || null,
       whyRepresentative: nById(i).why_representative || null,
       tech: p.tech,
@@ -286,8 +293,9 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
     otherProjects: others.map((p) => ({
       repoLabel: p.repo || null,
       type: p.type, span: { from: p.from, to: p.to }, sessions: p.sessions, includedBy: "tool:inventory",
+      ...(p.delegated ? { delegated: p.delegated } : {}),
     })),
-    cognitive: { tags: cognitiveTags(projects, fingerprint), narrative: narrative?.cognitive?.narrative || null },
+    cognitive: { tags: cognitiveTags(projects.filter((p) => p.sessions), fingerprint), narrative: narrative?.cognitive?.narrative || null },
     aiRelationship: aiRelationship
       ? {
           mode: aiRelationship.mode,
@@ -427,9 +435,11 @@ function representativeProjects(p, L, shareable) {
   for (const pr of p.projects) {
     L.push(`\n### Project ${pr.id.replace(/^p/, "")} · ${pr.type.map(typeLabel).join(", ")}`);
     if (pr.domain) L.push(`\n${pr.domain}`);
-    L.push(`\n- ${span(pr)}${repoTag(pr, shareable)}`);
+    const d = pr.delegated;
+    L.push(`\n- ${d ? "Personal · " : ""}${span(pr)}${repoTag(pr, shareable)}`);
     const l = pr.landing;
     L.push(`- Landing: ${counted(l.commits, "commit")} · ${counted(l.reverts, "revert")} · churn ${l.revertChurn}${l.checksRun ? " · checks run" : ""}`);
+    if (d) L.push(`- Delegated · ${d.from ?? "n/a"}→${d.to ?? "n/a"} · ${counted(d.runs, "run")} · ${counted(d.commits, "commit invocation")} · ${counted(d.editedFiles, "edited file")} · ${d.checksRun ? "checks run" : "no checks recorded"}`);
     const o = pr.metrics?.orchestration;
     if (o && (o.toolCount >= 2 || o.dispatchCommands > 0 || o.delegation > 0)) {
       const bits = [];
@@ -585,6 +595,7 @@ function appendix(p, L, shareable) {
       L.push(`\nOverall, ${counted(v.sessionsRead, "session")} read, ${v.sessions} attributed to products, ${v.unattributed.total} unattributed${reason}.`);
     }
     if (v.subagentSessions) L.push(`\n${subagentDisclosure(v.subagentSessions)} in total.`);
+    if (p.sources.some((s) => s.headless)) L.push("\nHeadless runs are set aside from personal sessions. Runs in repositories also appear as delegated work. Commit and check calls do not show whether they succeeded.");
     if (v.sessionsRead) {
       const basis = v.sessionsRead === 1 ? "the one session read" : `all ${v.sessionsRead} sessions read`;
       L.push(`\nAgent activity, CLI and MCP calls, prompting, practice intensity, trajectory and prompt length use ${basis}. Projects, work distribution and other cognitive tags use attributed sessions.`);
@@ -599,7 +610,7 @@ function appendix(p, L, shareable) {
   if (p.otherProjects.length) {
     L.push("\n### Other projects (inventory)\n");
     for (const o of p.otherProjects) {
-      L.push(`- ${o.type.join(" · ")} · ${span(o)}${repoTag(o, shareable)}`);
+      L.push(`- ${o.type.join(" · ")} · ${span(o)}${o.delegated ? " · " + counted(o.delegated.runs, "delegated run") : ""}${repoTag(o, shareable)}`);
     }
   }
 }
