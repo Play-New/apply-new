@@ -28,6 +28,7 @@ const DOMAIN = ["label", "note"];
 const PROJECT = ["id", "selected", "type", "domain", "span", "sessions", "did", "whyRepresentative", "tech", "landing", "metrics"];
 const OTHER = ["type", "span", "sessions", "includedBy"];
 const DELEGATED = ["runs", "from", "to", "commits", "checksRun", "editedFiles"];
+const AUTOMATIONS = ["count", "runs", "from", "to"];
 
 const pick = (o, keys) => {
   if (!o || typeof o !== "object") return o ?? null;
@@ -39,6 +40,7 @@ const pick = (o, keys) => {
 function projectOut(p, fields) {
   const out = pick(p, fields);
   if (p.delegated && typeof p.delegated === "object") out.delegated = pick(p.delegated, DELEGATED);
+  if (p.automations && typeof p.automations === "object") out.automations = pick(p.automations, AUTOMATIONS);
   return out;
 }
 

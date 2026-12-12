@@ -128,23 +128,32 @@ export function assessStructure(profile) {
   return { issues };
 }
 
-const delegatedCounts = ["runs", "commits", "editedFiles"];
+const headlessCounts = Object.entries({
+  delegated: ["runs", "commits", "editedFiles", "checksRun"],
+  automations: ["count", "runs"],
+});
 
-function addDelegated(row, d) {
-  if (!d) return;
-  const sum = row.delegated ??= { runs: 0, commits: 0, editedFiles: 0, checksRun: 0 };
-  for (const key of delegatedCounts) sum[key] += d[key] ?? 0;
-  if (d.checksRun) sum.checksRun++;
-  if (d.from && (!sum.from || d.from < sum.from)) sum.from = d.from;
-  if (d.to && (!sum.to || d.to > sum.to)) sum.to = d.to;
-}
-
-function validDelegated(d) {
+function validWork(d, fields) {
   const month = (v) => v == null || (typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v));
   return typeof d === "object" && !Array.isArray(d) &&
-    delegatedCounts.every((key) => d[key] == null || (Number.isSafeInteger(d[key]) && d[key] >= 0)) &&
-    (d.checksRun == null || typeof d.checksRun === "boolean") &&
+    fields.every((key) => d[key] == null || (key === "checksRun" ? typeof d[key] === "boolean"
+      : Number.isSafeInteger(d[key]) && d[key] >= 0)) &&
     month(d.from) && month(d.to) && (!d.from || !d.to || d.from <= d.to);
+}
+
+function addHeadlessWork(row, project, issues) {
+  for (const [kind, fields] of headlessCounts) {
+    const d = project[kind];
+    if (d == null) continue;
+    if (issues && !validWork(d, fields)) {
+      issues.push(`${project.id ?? "inventory"}: invalid ${kind === "delegated" ? "delegated work" : kind}`);
+      continue;
+    }
+    const sum = row[kind] ??= {};
+    for (const key of fields) sum[key] = (sum[key] ?? 0) + Number(d[key] ?? 0);
+    if (d.from && (!sum.from || d.from < sum.from)) sum.from = d.from;
+    if (d.to && (!sum.to || d.to > sum.to)) sum.to = d.to;
+  }
 }
 
 // The submit gate, as one pure function so every consumer (submit --yes,
@@ -184,12 +193,12 @@ function byLabel(digestProjects) {
   for (const p of digestProjects ?? []) {
     const d = out.get(p.repo);
     if (!d) {
-      const { delegated, ...copy } = structuredClone(p);
-      addDelegated(copy, delegated);
+      const { delegated, automations, ...copy } = structuredClone(p);
+      addHeadlessWork(copy, { delegated, automations });
       out.set(p.repo, copy);
       continue;
     }
-    addDelegated(d, p.delegated);
+    addHeadlessWork(d, p);
     d.sessions = (d.sessions || 0) + (p.sessions || 0);
     d.landing = { ...d.landing, commits: (d.landing?.commits || 0) + (p.landing?.commits || 0) };
     const a = d.orchestration, b = p.orchestration;
@@ -215,6 +224,8 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   // were pruned after generation (Claude Code's cleanup ages out old
   // sessions), or the file was inflated by hand. Counting them separately
   // lets submit name the common, innocent cause and prescribe the fix.
+  // One more innocent cause: a new run can move earlier delegated runs into an
+  // automation, so delegated counts can shrink; regenerating fixes it too.
   let excessClaims = 0;
   const excess = (msg) => { issues.push(msg); excessClaims++; };
 
@@ -269,7 +280,7 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   // Rows sharing a label are checked together: their summed claims against
   // the summed logs, so two rows cannot both claim one repository's work.
   const claims = new Map();
-  const inventory = (profile?.otherProjects ?? []).filter((p) => p.delegated != null);
+  const inventory = (profile?.otherProjects ?? []).filter((p) => p.delegated != null || p.automations != null);
   for (const p of [...(profile?.projects ?? []), ...inventory]) {
     const id = p.id ?? "inventory";
     if (!p.repoLabel) {
@@ -279,8 +290,7 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
     const c = claims.get(p.repoLabel) ?? { ids: [], sessions: 0, commits: 0, orch: null };
     claims.set(p.repoLabel, c);
     c.ids.push(id);
-    if (p.delegated != null && !validDelegated(p.delegated)) issues.push(`${id}: invalid delegated work`);
-    else addDelegated(c, p.delegated);
+    addHeadlessWork(c, p, issues);
     c.sessions += Number(p.sessions) || 0;
     c.commits += Number(p.landing?.commits) || 0;
     const co = p.metrics?.orchestration;
@@ -306,15 +316,17 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
     if (c.commits > (d.landing?.commits || 0)) {
       excess(`${who}: claims ${c.commits} commits, logs show ${d.landing?.commits ?? 0}`);
     }
-    if (c.delegated) {
-      const actual = d.delegated ?? {};
-      for (const key of [...delegatedCounts, "checksRun"]) {
-        if (c.delegated[key] > (actual[key] ?? 0)) {
-          excess(`${who}: delegated.${key} claims ${c.delegated[key]}, logs show ${actual[key] ?? 0}`);
+    for (const [kind, fields] of headlessCounts) {
+      const claim = c[kind];
+      if (!claim) continue;
+      const actual = d[kind] ?? {};
+      for (const key of fields) {
+        if (claim[key] > (actual[key] ?? 0)) {
+          excess(`${who}: ${kind}.${key} claims ${claim[key]}, logs show ${actual[key] ?? 0}`);
         }
       }
-      if (c.delegated.from && (!actual.from || c.delegated.from < actual.from)) excess(`${who}: delegated.from precedes the logs`);
-      if (c.delegated.to && (!actual.to || c.delegated.to > actual.to)) excess(`${who}: delegated.to exceeds the logs`);
+      if (claim.from && (!actual.from || claim.from < actual.from)) excess(`${who}: ${kind}.from precedes the logs`);
+      if (claim.to && (!actual.to || claim.to > actual.to)) excess(`${who}: ${kind}.to exceeds the logs`);
     }
     // Orchestration counts, same one-directional gate. dispatchCommands is
     // matcher-derived, so a tool update that tightens dispatch detection also

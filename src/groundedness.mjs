@@ -171,7 +171,11 @@ function collectSupportPool(profile) {
   addText(profile?.window?.to);
 
   // Per project structured facts
-  for (const { delegated } of [...(profile?.projects ?? []), ...(profile?.otherProjects ?? [])]) {
+  for (const { delegated, automations } of [...(profile?.projects ?? []), ...(profile?.otherProjects ?? [])]) {
+    addNumber(automations?.count);
+    addNumber(automations?.runs);
+    addText(automations?.from);
+    addText(automations?.to);
     if (!delegated) continue;
     addNumber(delegated.runs);
     addNumber(delegated.commits);

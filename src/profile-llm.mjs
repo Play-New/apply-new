@@ -27,6 +27,8 @@ The orchestration block has: delegation (sub-agent Task calls inside sessions), 
 
 The optional delegated block counts headless runs, git commit invocations, whether checks ran and distinct edited files. Keep these separate from personal sessions and landing. Never infer success, personal habits or the task itself from these counts.
 
+Each automation in the optional automations block is a scheduled agent the person built, and you must never infer what it does.
+
 You also receive a TRAJECTORY block (what changed over the window) with: behavioral shifts (numbers, early vs late half), topic clusters from web research, new vocabulary adopted late, principles the candidate added to their own CLAUDE.md / README diffs, and compaction summaries the model wrote about earlier sessions.
 
 For the trajectory narrative, focus on STRATEGIC AND CULTURAL change, NOT on stack adopted (the stack is rendered separately). Think: how their way of working evolved, what they came to value, the mental models they took on. Cite the numbers when they back a claim. Stay evidence-based.
@@ -95,8 +97,9 @@ function scrubExamples(examples) {
 // areas, web topics or vocabulary. repoLabel stays so the slash command can
 // name a project to the candidate; submit strips it.
 function narrativeInput(selected, { trajectory, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, allProjects }) {
+  const personal = (p) => p.sessions || (!p.delegated && !p.automations);
   return {
-    domainEvidence: (allProjects ?? []).filter((p) => p.sessions || !p.delegated).map((p) => ({
+    domainEvidence: (allProjects ?? []).filter(personal).map((p) => ({
       type: p.type,
       sessions: p.sessions,
       span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
@@ -104,7 +107,7 @@ function narrativeInput(selected, { trajectory, aiRelationship, agenticLiteracy,
     })),
     projects: selected.map((p, i) => ({
       id: `p${i + 1}`,
-      repoLabel: p.sessions || !p.delegated ? p.repo || null : null,
+      repoLabel: personal(p) ? p.repo || null : null,
       type: p.type,
       span: `${p.from ?? "n/a"}->${p.to ?? "n/a"}`,
       sessions: p.sessions,
@@ -114,6 +117,7 @@ function narrativeInput(selected, { trajectory, aiRelationship, agenticLiteracy,
         runs: p.delegated.runs, commits: p.delegated.commits,
         checksRun: p.delegated.checksRun, editedFiles: p.delegated.editedFiles,
       } } : {}),
+      ...(p.automations ? { automations: { count: p.automations.count, runs: p.automations.runs } } : {}),
       orchestration: p.orchestration ?? null,
       promptSamples: p.promptSamples,
     })),
@@ -218,9 +222,11 @@ export function selectionDrift(saved, fresh) {
   if (a.length !== b.length) return `prepare selected ${a.length} projects, the logs now give ${b.length}: run apply-new prepare again`;
   for (const [i, p] of a.entries()) {
     if (p.id !== b[i].id || p.repoLabel !== b[i].repoLabel) return `${p.id} was ${p.repoLabel ?? "unlabelled"} at prepare and is ${b[i].repoLabel ?? "unlabelled"} now: run apply-new prepare again`;
-    // For a delegated-only project these counts are the only evidence the writer could use to distinguish it.
-    if (!p.repoLabel && JSON.stringify(p.delegated) !== JSON.stringify(b[i].delegated)) {
-      return `${p.id} has different delegated counts now: run apply-new prepare again`;
+    // Only the counts distinguish projects without personal sessions.
+    for (const field of ["delegated", "automations"]) {
+      if (!p.repoLabel && JSON.stringify(p[field]) !== JSON.stringify(b[i][field])) {
+        return `${p.id} has different ${field} counts now: run apply-new prepare again`;
+      }
     }
   }
   return null;
