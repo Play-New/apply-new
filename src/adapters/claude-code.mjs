@@ -101,33 +101,7 @@ function extractContent(content) {
 }
 
 export function readClaudeCode(root) {
-  const files = [];
-  const records = [];
-
-  for (const path of walk(root)) {
-    const buf = readFileSync(path);
-    const lines = buf.toString("utf8").split("\n").filter((l) => l.trim());
-    let malformed = 0;
-    const parsed = [];
-    for (const line of lines) {
-      try {
-        parsed.push(JSON.parse(line));
-      } catch {
-        malformed++;
-      }
-    }
-    const relPath = relative(root, path);
-    files.push({
-      relPath,
-      sha256: sha256(buf),
-      bytes: statSync(path).size,
-      lines: lines.length,
-      malformed,
-    });
-    for (const r of parsed) records.push({ ...r, _file: relPath });
-  }
-
-  // Group into sessions.
+  // Sessions, grouped from the records as each file is read.
   const sessions = new Map();
   let redactionHits = 0;
   let redactedChars = 0;
@@ -139,9 +113,9 @@ export function readClaudeCode(root) {
   // session's first reply.
   const awaitingSummary = new Set();
 
-  for (const r of records) {
+  function ingest(r, file) {
     const sid = r.sessionId;
-    if (!sid) continue;
+    if (!sid) return;
     if (!sessions.has(sid)) {
       sessions.set(sid, {
         source: "claude-code",
@@ -164,7 +138,7 @@ export function readClaudeCode(root) {
       });
     }
     const s = sessions.get(sid);
-    s.files.add(r._file);
+    s.files.add(file);
     if (r.version) s.cliVersions.add(r.version);
     if (typeof r.entrypoint === "string" && r.entrypoint.startsWith("sdk-")) s.headless = true;
     if (r.timestamp) {
@@ -232,6 +206,33 @@ export function readClaudeCode(root) {
           : null,
       });
     }
+  }
+
+  const files = [];
+
+  for (const path of walk(root)) {
+    const buf = readFileSync(path);
+    const lines = buf.toString("utf8").split("\n").filter((l) => l.trim());
+    let malformed = 0;
+    const parsed = [];
+    for (const line of lines) {
+      try {
+        parsed.push(JSON.parse(line));
+      } catch {
+        malformed++;
+      }
+    }
+    const relPath = relative(root, path);
+    files.push({
+      relPath,
+      sha256: sha256(buf),
+      bytes: statSync(path).size,
+      lines: lines.length,
+      malformed,
+    });
+    // Each file is grouped as soon as it is read, so only one file's records
+    // are held at a time: a large log set otherwise exhausts the heap.
+    for (const r of parsed) ingest(r, relPath);
   }
 
   const sessionList = [...sessions.values()].map((s) => ({
