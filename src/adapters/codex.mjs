@@ -145,14 +145,29 @@ const PATCH_HEADER_RE = /^\*\*\* (Add|Update|Delete) File: (.+)$/gm;
 function buildApplyPatchToolUses(payload) {
   const callId = payload.call_id;
   const input = typeof payload.input === "string" ? payload.input : "";
-  const files = [...input.matchAll(PATCH_HEADER_RE)].map((m) => ({ op: m[1], path: m[2] }));
+  const files = [...input.matchAll(PATCH_HEADER_RE)].map((m) => ({ op: m[1].toLowerCase(), path: m[2] }));
   if (files.length === 0) return [{ id: callId, name: "Edit", path: "", cmd: "", q: "" }];
+  return editToolUses(callId, files);
+}
+
+function editToolUses(callId, files) {
   // resultId: the patch's one result record answers every file in it. op
   // "delete" keeps a removed file from counting as one the candidate wrote.
   return files.map((f, i) => ({
     id: `${callId}-${i}`, resultId: callId, name: "Edit", path: toPosix(redactText(f.path)), cmd: "", q: "",
-    ...(f.op === "Delete" ? { op: "delete" } : {}),
+    ...(f.op === "delete" ? { op: "delete" } : {}),
   }));
+}
+
+function fileChangeToolUses(item) {
+  if (item.status !== undefined && item.status !== "completed") return [];
+  const changes = item.changes;
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) return [];
+  const files = Object.entries(changes).map(([path, change]) => ({
+    path: typeof change?.move_path === "string" && change.move_path ? change.move_path : path,
+    op: change?.type,
+  }));
+  return editToolUses(typeof item.id === "string" ? item.id : null, files);
 }
 
 // function_call_output → toolResult. Codex's exec harness prefixes real
@@ -285,10 +300,19 @@ export function readCodex(root) {
     const relPath = relative(root, path);
     const lines = buf.toString("utf8").split("\n").filter((l) => l.trim());
     const records = [];
+    const fileChangeIds = new Set();
     let malformed = 0;
     for (const line of lines) {
       try {
-        records.push(JSON.parse(line));
+        const record = JSON.parse(line);
+        const payload = record?.payload;
+        if (record?.type === "event_msg" && payload?.type === "item_completed" && payload.item?.type === "FileChange") {
+          const edits = fileChangeToolUses(payload.item);
+          // Prefer the completed paths (including move destinations) in either log order.
+          if (edits.length && typeof payload.item.id === "string") fileChangeIds.add(payload.item.id);
+          payload.item = { type: "FileChange", edits };
+        }
+        records.push(record);
       } catch {
         malformed++;
       }
@@ -454,6 +478,7 @@ export function readCodex(root) {
           }
           case "custom_tool_call": {
             if (!turn) break;
+            if (payload.name === "apply_patch" && fileChangeIds.has(payload.call_id)) break;
             const toolUses =
               payload.name === "apply_patch"
                 ? buildApplyPatchToolUses(payload)
@@ -504,6 +529,12 @@ export function readCodex(root) {
             break;
           }
           case "item_completed": {
+            if (payload.item?.type === "FileChange") {
+              if (!turn || !payload.item.edits.length) break;
+              for (const edit of payload.item.edits) turn.toolUses.push(edit);
+              markTurnTs(ts);
+              break;
+            }
             const use = commandExecution(payload.item);
             if (!use || shellCalls || !turn) break;
             turn.toolUses.push(use.toolUse);

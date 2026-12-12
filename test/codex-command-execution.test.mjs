@@ -52,3 +52,59 @@ test("a session that logs shell function calls does not count its events twice",
   ]).sessions[0];
   assert.equal(s.messages.flatMap((m) => m.toolUses).filter((u) => u.name === "Bash").length, 1);
 });
+
+const fileChange = (id, changes, status) => ({
+  type: "item_completed", item: { type: "FileChange", id, changes, status, stdout: "TOY_STDOUT", stderr: "TOY_STDERR" },
+});
+
+test("FileChange keeps only redacted edit paths, using the destination for a move", () => {
+  const parsed = read([...head,
+    rec("event_msg", fileChange("edit1", {
+      "/Users/toybox/kit/old.js": { type: "update", unified_diff: "+TOY_DIFF", move_path: "/Users/toybox/kit/new.js" },
+      "/Users/toybox/kit/page.css": { type: "add", unified_diff: "+TOY_DIFF", move_path: null },
+    }, "completed"), 3),
+  ]);
+  const edits = parsed.sessions[0].messages.flatMap((m) => m.toolUses).filter((u) => u.name === "Edit");
+  assert.deepEqual(edits, [
+    { id: "edit1-0", resultId: "edit1", name: "Edit", path: "/Users/⟨user⟩/kit/new.js", cmd: "", q: "" },
+    { id: "edit1-1", resultId: "edit1", name: "Edit", path: "/Users/⟨user⟩/kit/page.css", cmd: "", q: "" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(parsed), /TOY_DIFF|TOY_STDOUT|TOY_STDERR|toybox|old\.js/);
+});
+
+test("FileChange counts a matching apply_patch once and keeps independent edits without status", () => {
+  const changes = { "/toy/kit/tile.js": { type: "update" } };
+  const s = read([...head,
+    rec("response_item", { type: "custom_tool_call", name: "apply_patch", call_id: "patch1",
+      input: "*** Begin Patch\n*** Update File: /toy/kit/tile.js\n+blue\n*** End Patch" }, 3),
+    rec("event_msg", fileChange("patch1", changes, "completed"), 4),
+    rec("event_msg", fileChange("patch2", { "/toy/kit/unused.js": { type: "delete" } }), 5),
+    rec("event_msg", fileChange("patch3", changes, "failed"), 6),
+    rec("event_msg", fileChange("patch4", changes, "declined"), 7),
+  ]).sessions[0];
+  const edits = s.messages.flatMap((m) => m.toolUses).filter((u) => u.name === "Edit");
+  assert.deepEqual(edits.map((u) => u.path), ["/toy/kit/tile.js", "/toy/kit/unused.js"]);
+  assert.equal(edits[1].op, "delete");
+});
+
+test("FileChange before apply_patch keeps the destination and a second call on the same path", () => {
+  const s = read([...head,
+    rec("event_msg", fileChange("move", { "/toy/a.js": { type: "update", move_path: "/toy/b.js" } }, "completed"), 3),
+    rec("response_item", { type: "custom_tool_call", name: "apply_patch", call_id: "move",
+      input: "*** Begin Patch\n*** Update File: /toy/a.js\n*** Move to: /toy/b.js\n*** End Patch" }, 4),
+    rec("event_msg", fileChange("again", { "/toy/b.js": { type: "update" } }, "completed"), 5),
+  ]).sessions[0];
+  const edits = s.messages.flatMap((m) => m.toolUses).filter((u) => u.name === "Edit");
+  assert.deepEqual(edits.map((u) => u.path), ["/toy/b.js", "/toy/b.js"]);
+});
+
+test("malformed FileChange collections produce no edits and cannot hide a classic patch", () => {
+  const s = read([...head,
+    rec("event_msg", fileChange("empty", null), 3),
+    rec("event_msg", fileChange("broken", [{ type: "add" }]), 4),
+    rec("response_item", { type: "custom_tool_call", name: "apply_patch", call_id: "broken",
+      input: "*** Begin Patch\n*** Delete File: /toy/old.js\n*** End Patch" }, 5),
+  ]).sessions[0];
+  const edits = s.messages.flatMap((m) => m.toolUses).filter((u) => u.name === "Edit");
+  assert.deepEqual(edits.map((u) => u.path), ["/toy/old.js"]);
+});
