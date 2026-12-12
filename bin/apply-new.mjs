@@ -210,7 +210,7 @@ async function loadProfileInputs(out) {
   const ki = parsed.sessions.filter(s => s.source === "kimi");
   if (ki.length) console.log(`      kimi:        ${ki.length} sessions`);
   const ag = parsed.sessions.filter(s => s.source === "antigravity");
-  if (ag.length) console.log(`      antigravity: ${ag.length} sessions${ag.every((s) => !s.cwdRaw) ? " (working folders unknown: needs Node >= 22.5)" : ""}`);
+  if (ag.length) console.log(`      antigravity: ${ag.length} sessions${ag.every((s) => !s.cwdRaw && !s.cwdRedacted) ? " (working folders unknown: needs Node >= 22.5)" : ""}`);
   const ge = parsed.sessions.filter(s => s.source === "gemini");
   if (ge.length) console.log(`      gemini:      ${ge.length} sessions`);
 

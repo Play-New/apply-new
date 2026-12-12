@@ -4,6 +4,7 @@
 // leave the machine that holds them, and the folder is removed when it ends.
 
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -13,8 +14,9 @@ import { createGzip, createGunzip } from "node:zlib";
 import { StringDecoder } from "node:string_decoder";
 import { productFacts } from "./digest.mjs";
 import { readLocal } from "./local-file.mjs";
+import { redactText } from "./redact.mjs";
 
-const FORMAT = "apply-new/machine/v1";
+const FORMAT = "apply-new/machine/v2";
 const DEFAULT_RETENTION_DAYS = 30;
 
 export function claudeRetentionDays() {
@@ -91,6 +93,27 @@ function tarHeader(name, size) {
   return h;
 }
 
+const sha256 = (s) => createHash("sha256").update(s).digest("hex");
+const folderKey = (s) => sha256(s.cwdRaw || s.cwdRedacted || "");
+
+// Without an origin, Git identifies a repository by its main checkout path.
+function exportProduct(product) {
+  return product.id.startsWith("git:") ? { ...product, id: `git:${sha256(product.id)}` } : product;
+}
+
+function exportSession(session) {
+  const { cwdRaw, ...s } = session;
+  s.cwdKey = folderKey(session);
+  if (s.files) s.files = s.files.map(sha256);
+  // Some adapters keep a local model's path as its id in both places.
+  const models = s.models?.map(redactText);
+  if (models?.some((model, i) => model !== s.models[i])) {
+    s.models = models;
+    s.messages = s.messages.map((m) => m.model ? { ...m, model: redactText(m.model) } : m);
+  }
+  return s;
+}
+
 // Write this machine's parsed logs as gzipped lines: a header with everything
 // but the sessions, then one session per line, so no side ever holds the
 // whole export as one string. The log root is a path here and stays here.
@@ -98,13 +121,18 @@ export async function exportStream(parsed, out) {
   const products = {};
   const roots = new Map();
   for (const s of parsed.sessions) {
-    const cwd = s.cwdRaw || s.cwdRedacted || "";
-    if (!(cwd in products)) products[cwd] = productFacts(s.cwdRaw, s.cwdRedacted, roots);
+    const key = folderKey(s);
+    if (!(key in products)) products[key] = exportProduct(productFacts(s.cwdRaw, s.cwdRedacted, roots));
   }
-  const { sessions, root, ...rest } = parsed;
+  const { sessions, root, files, headlessRuns, ...rest } = parsed;
+  const meta = {
+    ...rest, root: null,
+    files: files?.map((f) => ({ ...f, relPath: sha256(f.relPath) })),
+    headlessRuns: headlessRuns?.map((r) => r.product ? { ...r, product: exportProduct(r.product) } : r),
+  };
   function* records() {
-    yield JSON.stringify({ format: FORMAT, meta: { ...rest, root: null }, products }) + "\n";
-    for (const s of sessions) yield JSON.stringify({ s }) + "\n";
+    yield JSON.stringify({ format: FORMAT, meta, products }) + "\n";
+    for (const session of sessions) yield JSON.stringify({ s: exportSession(session) }) + "\n";
   }
   await pipeline(Readable.from(records()), createGzip(), out);
 }
@@ -130,7 +158,7 @@ export async function readExport(stream) {
     if (!line) continue;
     const rec = JSON.parse(line);
     if (!head) {
-      if (rec.format !== FORMAT) throw new Error(`not an apply-new machine export (${rec.format ?? "no format"})`);
+      if (rec.format !== FORMAT) throw new Error(`expected ${FORMAT}, got ${rec.format ?? "no format"}`);
       head = rec;
     } else sessions.push(rec.s);
   }
@@ -140,6 +168,12 @@ export async function readExport(stream) {
 
 const sessionKey = (s) => `${s.source || "claude-code"}:${s.sessionId ?? `${s.cwdRedacted}|${s.firstTs}`}`;
 const runKey = (r) => r.sha256 ?? JSON.stringify([r.source, r.folder, r.from, r.to]);
+
+// A path identifies a product only on its own machine. Origins and root commits can join machines.
+function onMachine(product, tag) {
+  if (!product || product.id.startsWith("origin:")) return product;
+  return { ...product, id: `${product.id}\0${tag}` };
+}
 
 // This machine's logs plus each other machine's export. A session or headless
 // run that a synced folder put on two machines counts once, and so does an
@@ -163,14 +197,15 @@ export function mergeMachines(local, remotes) {
       const k = sessionKey(s);
       if (seen.has(k)) continue;
       seen.add(k);
-      sessions.push({ ...s, machine: tag, product: r.products?.[s.cwdRaw || s.cwdRedacted || ""] ?? null });
+      sessions.push({ ...s, machine: tag, product: onMachine(r.products?.[s.cwdKey], tag) ?? null });
     }
     for (const f of r.files ?? []) {
       if (f.sha256 && hashes.has(f.sha256)) continue;
       hashes.add(f.sha256);
       files.push({ ...f, relPath: `${tag}/${f.relPath}` });
     }
-    for (const run of r.headlessRuns ?? []) {
+    for (const raw of r.headlessRuns ?? []) {
+      const run = raw.product ? { ...raw, product: onMachine(raw.product, tag) } : raw;
       const key = runKey(run);
       if (runs.has(key)) {
         // A synced copy can be on a machine without the checkout.

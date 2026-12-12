@@ -2,10 +2,14 @@
 // its own logs, and only redacted session records come back to be merged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { readClaudeCode } from "../src/adapters/claude-code.mjs";
+import { headlessRunsOf } from "../src/sources.mjs";
 import { buildDigest, productFacts, resolveProduct } from "../src/digest.mjs";
 import { exportStream, readExport, mergeMachines, validTarget, remoteCommand, packTool, readMachine, readMachines, discoverMachines } from "../src/machines.mjs";
 import { execFileSync } from "node:child_process";
@@ -40,6 +44,83 @@ async function roundTrip(parsed) {
   return done;
 }
 
+test("the machine export keeps the raw working folder and username off the wire", async () => {
+  const cwdRaw = "/home/zirblefox/work/loom";
+  const parsed = logs(join(base, "private-logs"), "spool", cwdRaw, "fix the weave");
+  const [session] = parsed.sessions;
+  assert.equal(session.cwdRedacted, "/home/⟨user⟩/work/loom");
+  parsed.sessions.push({ ...session, sessionId: "scratch", cwdRaw: "/private/tmp/loom", cwdRedacted: "/private/tmp/loom" });
+  const pass = new PassThrough();
+  const bytes = buffer(pass);
+  await exportStream(parsed, pass);
+  const compressed = await bytes;
+  const wire = gunzipSync(compressed).toString();
+  assert.ok(!wire.includes(cwdRaw));
+  assert.ok(!wire.includes("zirblefox"));
+  const remote = await readExport(Readable.from([compressed]));
+  const key = createHash("sha256").update(cwdRaw).digest("hex");
+  assert.equal(remote.sessions[0].cwdKey, key);
+  assert.equal(remote.sessions[0].cwdRedacted, session.cwdRedacted);
+  assert.ok(remote.sessions.every((s) => !("cwdRaw" in s)));
+  const merged = mergeMachines({ sessions: [] }, [remote]);
+  assert.equal(merged.sessions[0].product.label, remote.products[key].label);
+  const expected = buildDigest(parsed);
+  assert.equal(expected.projects[0].sessions, 1, "the temporary session is excluded");
+  expected.projects[0].cwdRaw = "";
+  assert.deepEqual(buildDigest(merged), expected);
+  assert.equal(session.cwdRaw, cwdRaw);
+});
+
+test("log paths and local Git paths stay private, including delegated work", async () => {
+  const repo = join(base, "Users", "plumwhorl", "work", "shuttle");
+  gitRepo(repo);
+  const parsed = logs(join(base, "loom-logs"), "warp", repo, "align the loom");
+  const [s] = parsed.sessions;
+  s.cwdRedacted = "/Users/⟨user⟩/work/shuttle";
+  parsed.files[0].relPath = s.files[0] = "-Users-plumwhorl-work-shuttle/warp.jsonl";
+  parsed.headlessRuns = headlessRunsOf([s], parsed.files);
+  const remote = await roundTrip(parsed);
+  assert.doesNotMatch(JSON.stringify(remote), /plumwhorl/);
+  assert.equal(remote.files[0].relPath, remote.sessions[0].files[0]);
+  const merged = mergeMachines({ sessions: [] }, [remote]);
+  const [p] = buildDigest(merged).projects;
+  assert.equal(p.sessions, 1);
+  assert.equal(p.delegated.runs, 1);
+  assert.equal(p.cwdRaw, "");
+  assert.equal(p.root, null);
+  for (const origin of ["file:///home/plumwhorl/mirror.git", "../plumwhorl/mirror.git", "D:\\Users\\plumwhorl\\mirror.git"]) {
+    gitRepo(repo, origin);
+    assert.doesNotMatch(JSON.stringify(await roundTrip(parsed)), /plumwhorl/);
+  }
+});
+
+test("a local model path is redacted in both the session and its messages", async () => {
+  const model = "/home/flickquill/models/test-model";
+  const remote = await roundTrip({ sessions: [{ models: [model], messages: [{ model }] }] });
+  assert.doesNotMatch(JSON.stringify(remote), /flickquill/);
+  const [s] = remote.sessions;
+  assert.equal(s.models[0], "/home/⟨user⟩/models/test-model");
+  assert.equal(s.messages[0].model, s.models[0]);
+});
+
+test("identical folder names stay separate across machines and after redaction", async () => {
+  const a = join(base, "Users", "spindlefox", "weft"), b = join(base, "Users", "reedowl", "weft");
+  gitRepo(a);
+  gitRepo(b);
+  const parsed = logs(join(base, "weft-logs"), "weft-a", a, "spin a thread");
+  const [s] = parsed.sessions;
+  parsed.sessions.push({ ...s, sessionId: "weft-b", cwdRaw: b });
+  const remote = await roundTrip(parsed);
+  const other = await roundTrip({ sessions: [{ ...s, sessionId: "weft-c" }] });
+  const merged = mergeMachines({ sessions: [] }, [remote, other]);
+  assert.deepEqual(buildDigest(merged).projects.map((p) => p.sessions), [1, 1, 1]);
+});
+
+test("a reader rejects exports keyed by raw paths", async () => {
+  const old = gzipSync(JSON.stringify({ format: "apply-new/machine/v1" }) + "\n");
+  await assert.rejects(readExport(Readable.from([old])), /expected apply-new\/machine\/v2, got apply-new\/machine\/v1/);
+});
+
 test("one repository is one product on every machine: identity is its origin, in any URL form", () => {
   const a = join(base, "id-a", "apply-new"), b = join(base, "id-b", "elsewhere");
   gitRepo(a, "git@github.com:Play-New/apply-new.git");
@@ -70,7 +151,7 @@ test("a machine's export carries what only its disk knows: product and declared 
   const got = await roundTrip(parsed);
   assert.equal(got.sessions.length, 1);
   assert.equal(got.sessions[0].messages[0].textRedacted, parsed.sessions[0].messages[0].textRedacted);
-  const facts = got.products[repo];
+  const facts = got.products[got.sessions[0].cwdKey];
   assert.equal(facts.id, "origin:github.com/acme/shop");
   assert.equal(facts.root, null, "a remote root is not a path on this disk");
   assert.ok(facts.depTech.includes("Next.js/React"));
@@ -160,7 +241,7 @@ test("read a machine end to end through ssh: only the export comes back, the fol
 
   const got = await readMachine("me@fake-host", { ssh, toolDir: join(import.meta.dirname, ".."), noSources: ["opencode", "codex", "pi", "cursor", "kimi", "antigravity", "gemini"] });
   assert.equal(got.sessions.length, 1);
-  assert.equal(got.products[repo].id, "origin:github.com/acme/shop");
+  assert.equal(got.products[got.sessions[0].cwdKey].id, "origin:github.com/acme/shop");
   assert.deepEqual(readdirSync(tmp), [], "the shipped copy is removed when the export ends");
 });
 

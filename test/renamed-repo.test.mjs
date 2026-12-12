@@ -75,14 +75,14 @@ test("a shared root travels in the machine export and stays out of the report", 
   const merged = mergeMachines({ sessions: [session(old, 1)] }, [exported]);
   const { projects } = buildDigest(merged);
   assert.deepEqual(projects.map((p) => [p.repo, p.sessions]), [["opal", 2]]);
-  assert.deepEqual(exported.products[s.cwdRaw].rootCommits, [seed]);
+  const facts = exported.products[exported.sessions[0].cwdKey];
+  assert.deepEqual(facts.rootCommits, [seed]);
   const selected = projects.map((p) => ({ ...p, selected: true }));
   const profile = assembleProfile({ projects: selected, contact: { email: "fixture@example.invalid" } });
   assert.equal(assessAgainstLogs(profile, buildDigest(merged).projects).excessClaims, 0);
   for (const out of [projects, profile, narrativeInputFor(selected, []), buildPayload(profile)]) {
     assert.ok(!JSON.stringify(out).includes(seed));
   }
-  const facts = exported.products[s.cwdRaw];
   const remoteSession = (id, rootCommits) => ({
     ...s, machine: id, product: { ...facts, id, rootCommits },
   });
