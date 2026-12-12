@@ -51,6 +51,17 @@ test("one repository is one product on every machine: identity is its origin, in
   assert.ok(!resolveProduct(b, b).id.includes("secret"), "credentials in an origin URL never become part of an id");
 });
 
+test("a repository known by its origin is still a repository, here or on another machine", async () => {
+  const repo = join(base, "inrepo", "shop");
+  gitRepo(repo, "git@github.com:acme/shop.git");
+  const local = logs(join(base, "inrepo-logs"), "i1", repo, "add the coupon field to checkout");
+  assert.equal(buildDigest(local).projects[0].inRepo, true);
+  const remote = await roundTrip(logs(join(base, "inrepo-remote-logs"), "i2", repo, "add the coupon field to checkout"));
+  const merged = mergeMachines(logs(join(base, "inrepo-empty"), "i3", join(base, "loose"), "look at these files here"), [remote]);
+  const shop = buildDigest(merged).projects.find((p) => p.repo === "shop");
+  assert.equal(shop.inRepo, true);
+});
+
 test("a machine's export carries what only its disk knows: product and declared stack", async () => {
   const repo = join(base, "remote-disk", "shop");
   gitRepo(repo, "git@github.com:acme/shop.git");

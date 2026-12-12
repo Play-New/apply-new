@@ -489,7 +489,7 @@ export function buildDigest(parsed) {
     const key = product.id;
     if (!byRepo.has(key)) {
       byRepo.set(key, {
-        repo: product.label, root: product.root, inRepo: product.id.startsWith("git:"),
+        repo: product.label, root: product.root, inRepo: !product.id.startsWith("path:"),
         cwdRaw: s.cwdRaw || "", cwds: [], sessions: 0, userMessages: 0, prompts: [],
         toolHist: {}, areas: {}, exts: {}, cmds: [], webQueries: [], sources: {}, sourceSpans: {},
         delegation: 0, planning: 0, firstTs: null, lastTs: null, depTech: new Set(),
