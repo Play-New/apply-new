@@ -48,9 +48,8 @@ forAll("digest projects keep their order and counts across shuffles", (r) => ({
 }), ({ rows, runs, order }) => {
   const rng = random(order);
   const repo = (id) => product(`toy${id}`);
-  // Hold prompt content constant per product to isolate ordering and aggregation from prompt sampling.
   const sessions = rows.map((row, i) => session(i, repo(row.repo), [
-    message(row.ts, `Review toy ${row.repo}`), message(row.ts, "", [toolUse("Bash", "", row.cmd)]),
+    message(row.ts, `Check toy ${i}`), message(row.ts, "", [toolUse("Bash", "", row.cmd)]),
   ], row.source));
   const headlessRuns = runs.map((id, i) => ({
     ...headlessRun(repo(id), "batch", new Date(Date.parse(stamp) - i * 86400000).toISOString()),
