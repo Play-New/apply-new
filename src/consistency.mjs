@@ -234,7 +234,12 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
   // One more innocent cause: a new run can move earlier delegated runs into an
   // automation, so delegated counts can shrink; regenerating fixes it too.
   let excessClaims = 0;
-  const excess = (msg) => { issues.push(msg); excessClaims++; };
+  let delegatedExcess = 0;
+  const excess = (msg, kind) => {
+    issues.push(msg);
+    excessClaims++;
+    if (kind === "delegated") delegatedExcess++;
+  };
 
   const vol = profile?.volume ?? {};
   if (opts.sources) {
@@ -337,11 +342,11 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
       const actual = d[kind] ?? {};
       for (const key of fields) {
         if (claim[key] > (actual[key] ?? 0)) {
-          excess(`${who}: ${kind}.${key} claims ${claim[key]}, logs show ${actual[key] ?? 0}`);
+          excess(`${who}: ${kind}.${key} claims ${claim[key]}, logs show ${actual[key] ?? 0}`, kind);
         }
       }
-      if (claim.from && (!actual.from || claim.from < actual.from)) excess(`${who}: ${kind}.from precedes the logs`);
-      if (claim.to && (!actual.to || claim.to > actual.to)) excess(`${who}: ${kind}.to exceeds the logs`);
+      if (claim.from && (!actual.from || claim.from < actual.from)) excess(`${who}: ${kind}.from precedes the logs`, kind);
+      if (claim.to && (!actual.to || claim.to > actual.to)) excess(`${who}: ${kind}.to exceeds the logs`, kind);
     }
     // Orchestration counts, same one-directional gate. dispatchCommands is
     // matcher-derived, so a tool update that tightens dispatch detection also
@@ -406,5 +411,5 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
     }
   }
 
-  return { issues, warnings, excessClaims };
+  return { issues, warnings, excessClaims, delegatedExcess };
 }

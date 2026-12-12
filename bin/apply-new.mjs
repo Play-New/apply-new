@@ -452,17 +452,16 @@ async function cmdSubmit() {
   // the logs (the ground truth the profile claims to describe).
   console.log(`\nConsistency check`);
   const issues = [...assessStructure(profile).issues];
-  let excessClaims = 0;
+  let logs;
   if (sessionsRead) {
     const digest = buildDigest(parsed);
     // Re-derive day-based intensity in the zone the profile RECORDED — never
     // the machine zone — so the comparison measures the data, not the bucketing.
-    const logs = assessAgainstLogs(profile, digest.projects, {
+    logs = assessAgainstLogs(profile, digest.projects, {
       sources: outgoing.sources, connectedTools: outgoing.connectedTools, intensity: outgoing.intensity,
       headless: parsed.headless, subagentIds: parsed.subagentIds,
     });
     issues.push(...logs.issues);
-    excessClaims = logs.excessClaims || 0;
     for (const w of logs.warnings) console.log(`  ~ ${w}`);
   } else {
     console.log(`  no session found in any source, so nothing can be re-derived (pass --root or a source root if your logs live elsewhere)`);
@@ -470,7 +469,7 @@ async function cmdSubmit() {
   if (issues.length) {
     console.log(`  The structured data does not match your logs / its own invariants:`);
     for (const i of issues) console.log(`    - ${i}`);
-    if (excessClaims > 0) {
+    if (logs?.excessClaims > 0) {
       // Claims exceed what the logs can prove now. Since normal use only ever
       // GROWS the logs, the usual cause is Claude Code's cleanup pruning the
       // oldest sessions between generation and submit — not anything the
@@ -478,6 +477,10 @@ async function cmdSubmit() {
       console.log(`  Your profile claims more than your logs can prove right now. The usual cause:`);
       console.log(`  Claude Code prunes sessions older than its cleanup period (~30 days by default),`);
       console.log(`  and the oldest part of your window aged out after the profile was generated.`);
+      if (logs.delegatedExcess > 0) {
+        console.log(`  A scheduled agent may also have crossed the automation threshold since you`);
+        console.log(`  generated this profile. That would move earlier delegated runs into an automation.`);
+      }
       console.log(`  Nothing is wrong with what you did — the numbers are just stale.`);
       console.log(`  Fix: regenerate now and submit right away (apply-new generate, or re-run /apply-new).`);
     } else {
