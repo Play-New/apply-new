@@ -10,12 +10,13 @@
 // Four signals, all deterministic:
 //   - meanSessionsPerProduct / medianSessionsPerProduct
 //   - top3Share (share of all sessions spent in the 3 most-worked products)
-//   - multiMonthShare (products whose span covers more than one month)
+//   - multiWeekShare (products active in two or more weeks)
 //   - shape band: portfolio / balanced / deep focus
+import { DAY_MS } from "./window.mjs";
 import { median } from "./stats.mjs";
 
 
-export function computeDistribution(projects) {
+export function computeDistribution(projects, window) {
   if (!projects?.length) return null;
   projects = projects.filter((p) => p.sessions);
   const counts = projects.map((p) => p.sessions ?? 0).sort((a, b) => b - a);
@@ -27,9 +28,11 @@ export function computeDistribution(projects) {
   const medianSessionsPerProduct = median(counts) ?? 0;
   const top3Share = +(counts.slice(0, 3).reduce((a, b) => a + b, 0) / sessions).toFixed(2);
 
-  // Continuity: products worked across more than one calendar month.
-  const multiMonthProducts = projects.filter((p) => p.from && p.to && p.from !== p.to).length;
-  const multiMonthShare = +(multiMonthProducts / products).toFixed(2);
+  // The inclusive endpoint belongs to the fourth week.
+  const start = Date.parse(window?.from);
+  const week = (t) => Math.min(3, Math.floor((t - start) / (7 * DAY_MS)));
+  const multiWeekProducts = projects.filter((p) => week(p.firstTs) < week(p.lastTs)).length;
+  const multiWeekShare = +(multiWeekProducts / products).toFixed(2);
 
   // Shape band — purely for the LLM narrative, not a grade. The portfolio
   // band requires real breadth (≥8 products): 3 products touched twice each
@@ -44,8 +47,8 @@ export function computeDistribution(projects) {
     meanSessionsPerProduct,
     medianSessionsPerProduct,
     top3Share,
-    multiMonthProducts,
-    multiMonthShare,
+    multiWeekProducts,
+    multiWeekShare,
     shape,
   };
 }

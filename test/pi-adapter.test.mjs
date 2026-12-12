@@ -263,9 +263,9 @@ test("compaction: a long summary lands (redacted) in compactionSummaries; a sub-
     });
     const parsed = readPi(join(root, "sessions"));
     assert.equal(parsed.compactionSummaries.length, 1, `expected exactly one surviving summary, got ${parsed.compactionSummaries.length}`);
-    assert.ok(parsed.compactionSummaries[0].startsWith("S".repeat(50)));
-    assert.ok(!parsed.compactionSummaries[0].includes("harold"), "username in compaction summary must be redacted");
-    assert.ok(!parsed.compactionSummaries.some((c) => c.includes(shortSummary)), "sub-noise-floor summary must not land");
+    assert.ok(parsed.compactionSummaries[0].text.startsWith("S".repeat(50)));
+    assert.ok(!parsed.compactionSummaries[0].text.includes("harold"), "username in compaction summary must be redacted");
+    assert.ok(!parsed.compactionSummaries.some((c) => c.text.includes(shortSummary)), "sub-noise-floor summary must not land");
     const bundleJson = JSON.stringify(parsed);
     assert.ok(!bundleJson.includes(shortSummary), "sub-noise-floor summary leaked anywhere in the bundle");
   });

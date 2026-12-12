@@ -520,15 +520,7 @@ export function readKimi(root) {
         if (!existsSync(wirePath)) continue;
 
         const relPath = relative(root, wirePath);
-        if (children.has(agentId)) {
-          hasChildWire = true;
-          sessions.push({
-            source: "kimi", sessionId: JSON.stringify([sessionId, agentId]), subagent: true,
-            files: session.files, messages: [], models: [], chain: [], cliVersions: [],
-          });
-          continue;
-        }
-        hasParentWire = true;
+        const child = children.has(agentId);
         const buf = readFileSync(wirePath);
         const rawLines = buf.toString("utf8").split("\n").filter((l) => l.trim());
         const records = [];
@@ -541,9 +533,21 @@ export function readKimi(root) {
             // Live-append rule: only the TRAILING line failing means the
             // file was mid-write; an earlier malformed line is a genuine
             // corruption, not liveness, so it doesn't set the flag.
-            if (i === rawLines.length - 1) sessionIsLive = true;
+            if (!child && i === rawLines.length - 1) sessionIsLive = true;
           }
         });
+        if (child) {
+          hasChildWire = true;
+          const messageTimes = records
+            .filter((r) => r?.type === "context.append_message" && ["user", "assistant"].includes(r.message?.role))
+            .map((r) => iso(r.time ?? r.created_at));
+          sessions.push({
+            source: "kimi", sessionId: JSON.stringify([sessionId, agentId]), subagent: true, messageTimes,
+            files: [...(session.files ?? [])], messages: [], models: [], chain: [], cliVersions: [],
+          });
+          continue;
+        }
+        hasParentWire = true;
         malformedLinesTotal += malformed;
 
         const { messages, redactionHits: rh, redactedChars: rc } = processAgentFile(session, sessionId, agentId, records);
@@ -560,6 +564,7 @@ export function readKimi(root) {
         redactionHits += rh;
         redactedChars += rc;
 
+        (session.files ??= []).push(relPath);
         files.push({ relPath, sha256: sha256(buf), bytes: statSync(wirePath).size, lines: rawLines.length, malformed });
       }
 

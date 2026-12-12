@@ -18,8 +18,7 @@
 
 import { activeDayKeys, dayKeyFor, DEFAULT_TZ } from "./days.mjs";
 import { median } from "./stats.mjs";
-
-const DAY_MS = 86_400_000;
+import { DAY_MS, WINDOW_DAYS } from "./window.mjs";
 
 export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   const sessions = parsed?.sessions ?? [];
@@ -32,12 +31,9 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   const perDaySessions = new Map(); // active day → # sessions active that day
   const perDayToolCalls = new Map(); // day of the message → tool calls
   const allMsgTs = []; // every message timestamp — the active-day source, shared with the fingerprint
-  let firstTs = Infinity;
-  let lastTs = -Infinity;
 
   for (const s of sessions) {
     const start = s.firstTs ? Date.parse(s.firstTs) : null;
-    const end = s.lastTs ? Date.parse(s.lastTs) : start;
     if (!Number.isFinite(start)) continue;
     let toolCalls = 0;
     // A session is "active" on every day it actually had a message — this
@@ -54,28 +50,21 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
       const day = dayKey(Number.isFinite(mt) ? mt : start);
       if (n) perDayToolCalls.set(day, (perDayToolCalls.get(day) ?? 0) + n);
     }
-    perSession.push({ start, end, toolCalls });
+    perSession.push(toolCalls);
     // NO session-open fallback. firstTs can come from a non-message record
     // (system row, file-history snapshot), but the fingerprint counts message
     // timestamps only — so a timestamped, message-empty session must contribute
     // zero active days here too, or the two diverge.
     for (const d of dayHits) perDaySessions.set(d, (perDaySessions.get(d) ?? 0) + 1);
-    if (start < firstTs) firstTs = start;
-    if (end > lastTs) lastTs = end;
   }
   if (!perSession.length) return null;
 
   // activeDays via the SHARED definition: the exact call the fingerprint makes,
   // over message timestamps. The two cannot diverge.
   const activeDayKeySet = activeDayKeys(allMsgTs, tz);
-  const activeDaysCount = activeDayKeySet.size;
-
-  // observedDays from inclusive day KEYS in the same recorded zone — not a raw-ms
-  // window, which can round below the day-bucket count (a 90-min session across
-  // midnight is 2 active days in 1 rounded ms-day -> 200%). This makes
-  // activeDays <= observedDays hold by construction in every zone.
-  const dayCount = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / DAY_MS) + 1;
-  const observedDays = Math.max(1, dayCount(dayKey(firstTs), dayKey(lastTs)));
+  const observedDays = WINDOW_DAYS;
+  // Partial dates at both ends can add one calendar date to a rolling window.
+  const activeDaysCount = Math.min(activeDayKeySet.size, observedDays);
   const activeDaysRatio = +(activeDaysCount / observedDays).toFixed(2);
 
   // Median sessions per active day (NOT per observed day — we want the cadence
@@ -84,8 +73,7 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
   const medianSessionsPerActiveDay = (median(sessionsPerActiveDay) ?? 0);
 
   // Median session tool calls (proxy for session depth).
-  const toolCallsPerSession = perSession.map((s) => s.toolCalls);
-  const medianSessionToolCalls = (median(toolCallsPerSession) ?? 0);
+  const medianSessionToolCalls = (median(perSession) ?? 0);
 
   // Longest consecutive-active-days streak.
   const dayStamps = [...activeDayKeySet].sort();
@@ -121,7 +109,7 @@ export function computeIntensity(parsed, { tz = DEFAULT_TZ } = {}) {
     activeDaysRatio,
     medianSessionsPerActiveDay,
     medianSessionToolCalls,
-    longestStreak,
+    longestStreak: Math.min(longestStreak, observedDays),
     peakDayToolCalls,
     cadence,
     sessionShape,

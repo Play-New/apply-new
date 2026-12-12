@@ -13,12 +13,15 @@ import { assembleProfile, renderMarkdown, selectRepresentatives } from "../src/p
 import { narrativeInputFor, selectionDrift } from "../src/profile-llm.mjs";
 import { assessAgainstLogs, assessStructure } from "../src/consistency.mjs";
 import { assessGroundedness } from "../src/groundedness.mjs";
+import { fixedWindow } from "../src/window.mjs";
 import { rebuildFromLogs } from "../src/rebuild.mjs";
 import { buildPayload } from "../src/submit.mjs";
 
+const window = fixedWindow(Date.parse("2026-04-03T00:00:00Z"));
+
 const contact = { email: "toy@example.invalid" };
 const one = { runs: 1, commits: 1, checksRun: true, editedFiles: 1, from: "2026-03", to: "2026-04" };
-const rebuild = (parsed, projects = []) => rebuildFromLogs({ contact, projects }, parsed, { tz: "UTC" });
+const rebuild = (parsed, projects = []) => rebuildFromLogs({ window, contact, projects }, parsed, { tz: "UTC" });
 
 function fixture(t) {
   const root = mkdtempSync(join(import.meta.dirname, ".tmp-delegated-"));
@@ -38,7 +41,7 @@ function fixture(t) {
     const cmd = personal ? "npm test" : 'echo "git commit" && git -C . commit -m private-script && npm test';
     const records = [
       { type: "session_meta", payload: { id, cwd, source: personal ? "cli" : "exec" } },
-      item({ type: "message", role: "user", content: [{ type: "input_text", text }] }, "2026-03-01T00:00:00Z"),
+      item({ type: "message", role: "user", content: [{ type: "input_text", text }] }, "2026-03-10T00:00:00Z"),
       item({ type: "function_call", call_id: "cmd", name: "exec_command", arguments: JSON.stringify({ cmd }) }),
     ];
     if (!personal) records.push(item({ type: "custom_tool_call", call_id: "patch", name: "apply_patch",

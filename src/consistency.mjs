@@ -20,7 +20,9 @@
 // stance as the authenticity score. The durable backstop is the intake
 // re-computing groundedness and structure on the received JSON.
 
+import { computeDistribution } from "./distribution.mjs";
 import { connectedEntries } from "./agentic-literacy.mjs";
+import { DAY_MS, validWindow } from "./window.mjs";
 import { sessionTotals } from "./profile.mjs";
 
 function checkSessionSplit(sources, vol, issues) {
@@ -82,6 +84,9 @@ export function assessStructure(profile) {
   // Both counts bucket in the same recorded timezone since #8, so this holds
   // by construction in honest output — a violation means a hand-edit.
   const it = profile?.intensity;
+  if (profile.window?.days != null && it && it.observedDays !== profile.window.days) {
+    issues.push("intensity.observedDays must match the profile window");
+  }
   if (it?.activeDays != null && it?.observedDays != null && Number(it.activeDays) > Number(it.observedDays)) {
     issues.push(`intensity.activeDays is ${it.activeDays} but the observed window is only ${it.observedDays} days`);
   }
@@ -163,7 +168,9 @@ function addHeadlessWork(row, project, issues) {
 // exists to check prose — the intake flags the same case server-side.
 // No bypass: a check that cannot run blocks, and so do logs that hold no
 // session, since then nothing was re-derived.
-export function submitBlockers({ issues = [], groundedness = null, sessions = 0 } = {}) {
+export function submitBlockers({ profile, now = Date.now(), issues = [], groundedness = null, sessions = 0 } = {}) {
+  if (!validWindow(profile?.window) || profile.generatedAt !== profile.window.to ||
+      now - Date.parse(profile.generatedAt) > 2 * DAY_MS) return [{ kind: "regenerate" }];
   if (!(sessions > 0)) return [{ kind: "no-logs" }];
   const blockers = [];
   if (issues.length) blockers.push({ kind: "consistency", count: issues.length });
@@ -256,6 +263,14 @@ export function assessAgainstLogs(profile, digestProjects, opts = {}) {
       if (field.startsWith("github.") && !opts.connectedTools.github) continue;
       const actual = fresh.get(field) ?? 0;
       if (n > actual) excess(`connectedTools.${field} claims ${n}, current count is ${actual}`);
+    }
+  }
+
+  if (profile.distribution) {
+    const distribution = computeDistribution(digestProjects, profile.window);
+    for (const key of ["multiWeekProducts", "multiWeekShare"]) {
+      const actual = distribution?.[key] ?? 0;
+      if (profile.distribution[key] > actual) excess(`distribution.${key} claims ${profile.distribution[key]}, logs show ${actual}`);
     }
   }
 

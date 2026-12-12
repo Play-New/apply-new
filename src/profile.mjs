@@ -3,6 +3,7 @@
 // prose fields come from the narrative step. The Markdown is just a view, so
 // human and agent never diverge.
 
+import { fixedWindow } from "./window.mjs";
 import { isEphemeralSession } from "./digest.mjs";
 
 // --- representative selection: significance leads, diversity breaks ties -----
@@ -167,7 +168,7 @@ const CAPTURE_LEVEL = { "claude-code": "full" };
 // what capture level, how many sessions each contributed, over which months.
 // Counts here are CAPTURE counts (everything read, ephemeral included), so
 // they are an upper bound on what enters the profile — and the profile's own
-// window/counts stay lower bounds of the candidate's real activity, because
+// counts stay lower bounds of the candidate's real activity, because
 // logs rotate and old sessions are pruned.
 export function summarizeSources(parsed) {
   const headless = parsed?.headless ?? {};
@@ -232,13 +233,7 @@ export function logChecks({ checks, score }) {
     .map(({ id, status }) => ({ id, status }));
 }
 
-export function profileWindow(projects) {
-  const froms = projects.map((p) => p.from).filter(Boolean).sort();
-  const tos = projects.map((p) => p.to).filter(Boolean).sort();
-  return { from: froms[0] || null, to: tos.at(-1) || null };
-}
-
-export function assembleProfile({ contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines, shortRetentionMachines }) {
+export function assembleProfile({ window = fixedWindow(), contact, projects, narrative, fingerprint, forensics, manifestHash, trajectory, groundedness, aiRelationship, agenticLiteracy, connectedTools, intensity, distribution, sources, machines, shortRetentionMachines }) {
   const selected = projects.filter((p) => p.selected);
   const others = projects.filter((p) => !p.selected);
   const subagentSessions = (sources ?? []).reduce((n, s) => n + (s.subagentSessions ?? 0), 0);
@@ -246,10 +241,10 @@ export function assembleProfile({ contact, projects, narrative, fingerprint, for
 
   return {
     schema: "playnew-profile/v1",
-    generatedAt: new Date().toISOString(),
+    generatedAt: window.to,
     // The candidate's only declared identity. No surname in v1.
     contact: contact && typeof contact === "object" ? contact : { name: contact || null },
-    window: profileWindow(projects),
+    window,
     volume: {
       products: projects.length,
       sessions: projects.reduce((n, p) => n + p.sessions, 0),
@@ -518,7 +513,9 @@ function activity(p, L, shareable) {
     if (d.narrative) L.push(`\n${d.narrative}`);
     L.push(`\n- Sessions per product: median ${d.medianSessionsPerProduct} · mean ${d.meanSessionsPerProduct}`);
     L.push(`- Top 3 products: ${Math.round(d.top3Share * 100)}% of attributed sessions`);
-    L.push(`- Multi-month products: ${d.multiMonthProducts} / ${d.products} (${Math.round(d.multiMonthShare * 100)}%)`);
+    if (d.multiWeekProducts != null) {
+      L.push(`- Products active in two or more weeks: ${d.multiWeekProducts} / ${d.products} (${Math.round(d.multiWeekShare * 100)}%)`);
+    } else if (d.multiMonthProducts != null) L.push(`- Multi-month products: ${d.multiMonthProducts} / ${d.products} (${Math.round(d.multiMonthShare * 100)}%)`);
     L.push(`- Shape: ${d.shape}`);
   }
 
@@ -607,10 +604,8 @@ function appendix(p, L, shareable) {
   }
   logConsistency(p.authenticity, L);
   if (p.shortRetentionMachines) L.push(`\n${retentionNotice(p.shortRetentionMachines, v.machines)}`);
-  if (p.sources?.length) {
-    L.push("\nWindow and counts are lower bounds: logs rotate and old sessions are pruned.");
-    if ((v.machines ?? 1) === 1) L.push("Work done on other machines is not in this profile.");
-  }
+  L.push("\nCounts cover only this window. They are lower bounds: logs rotate and sessions can be pruned.");
+  if (p.sources?.length && (v.machines ?? 1) === 1) L.push("Work done on other machines is not in this profile.");
   if (p.otherProjects.length) {
     L.push("\n### Other projects (inventory)\n");
     for (const o of p.otherProjects) {
@@ -625,8 +620,9 @@ export function renderMarkdown(p, { shareable = false } = {}) {
   const L = [`# Agentic profile${c.name ? ` — ${c.name}` : ""}`];
   const meta = (shareable ? [c.status] : [c.status, c.email, c.city]).filter(Boolean).join(" · ");
   if (meta) L.push(meta);
-  const windowLabel = p.volume.unattributed?.total ? "Product window" : "Window";
-  L.push(`\n${windowLabel}: ${p.window.from ?? "n/a"} → ${p.window.to ?? "n/a"} · Machines read: ${p.volume.machines ?? 1}.`);
+  const { from, to, days } = p.window;
+  const duration = days ? ` (${days} days)` : "";
+  L.push(`\nWindow: ${from?.slice(0, 10) ?? "n/a"} → ${to?.slice(0, 10) ?? "n/a"}${duration} · Machines read: ${p.volume.machines ?? 1}.`);
   if (p.summary) L.push(`\n${p.summary}`);
   keyNumbers(p, L);
   agentUsage(p, L);

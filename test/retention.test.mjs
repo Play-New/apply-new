@@ -27,7 +27,7 @@ function fixture(t) {
   }));
   function run(command, ...args) {
     const r = spawnSync(process.execPath, [
-      bin, command, ...args, "--no-opencode", "--no-codex", "--no-pi", "--no-cursor",
+      "--import", "data:text/javascript,Date.now=()=>Date.parse('2026-03-02T00:00:00Z')", bin, command, ...args, "--no-opencode", "--no-codex", "--no-pi", "--no-cursor",
       "--no-kimi", "--no-antigravity", "--no-gemini", "--name", "Quillix",
       "--email", "wing@example.invalid", "--city", "Mistgrove", "--status", "looking",
     ], { cwd: home, timeout: 15000, env: { ...process.env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: "" } });

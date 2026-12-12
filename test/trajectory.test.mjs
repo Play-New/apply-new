@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fixedWindow } from "../src/window.mjs";
 import { buildTrajectory } from "../src/trajectory.mjs";
 
 // Build a synthetic "parsed" object the way claude-code.mjs would emit it.
@@ -21,28 +22,29 @@ function assistant(ts, tools = []) {
 
 test("shifts detect a real change in prompt length and delegation", () => {
   const parsed = {
+    window: fixedWindow(Date.parse("2026-05-11T00:00:00Z")),
     sessions: [
       // EARLY half: short prompts, no Task delegation
-      session("e1", ["2026-01-01T10:00:00Z", "2026-01-01T10:01:00Z"], [
-        user("ok fix this", "2026-01-01T10:00:00Z"),
-        assistant("2026-01-01T10:01:00Z", ["Edit"]),
+      session("e1", ["2026-04-14T10:00:00Z", "2026-04-14T10:01:00Z"], [
+        user("ok fix this", "2026-04-14T10:00:00Z"),
+        assistant("2026-04-14T10:01:00Z", ["Edit"]),
       ]),
-      session("e2", ["2026-01-10T10:00:00Z", "2026-01-10T10:01:00Z"], [
-        user("change name", "2026-01-10T10:00:00Z"),
-        assistant("2026-01-10T10:01:00Z", ["Edit"]),
+      session("e2", ["2026-04-20T10:00:00Z", "2026-04-20T10:01:00Z"], [
+        user("change name", "2026-04-20T10:00:00Z"),
+        assistant("2026-04-20T10:01:00Z", ["Edit"]),
       ]),
-      session("e3", ["2026-01-20T10:00:00Z", "2026-01-20T10:01:00Z"], [
-        user("now this", "2026-01-20T10:00:00Z"),
-        assistant("2026-01-20T10:01:00Z", ["Edit"]),
+      session("e3", ["2026-04-23T10:00:00Z", "2026-04-23T10:01:00Z"], [
+        user("now this", "2026-04-23T10:00:00Z"),
+        assistant("2026-04-23T10:01:00Z", ["Edit"]),
       ]),
       // LATE half: longer structured prompts, Task delegation
-      session("l1", ["2026-04-01T10:00:00Z", "2026-04-01T10:01:00Z"], [
-        user("Explore the codebase thoroughly. Read the API routes, the data model, the migrations. Identify any inconsistencies, dead code, missing validation. Produce a numbered checklist of fixes with file paths and line numbers, then propose an execution plan that splits into parallel sub-tasks.", "2026-04-01T10:00:00Z"),
-        assistant("2026-04-01T10:01:00Z", ["Task", "Read"]),
+      session("l1", ["2026-04-27T10:00:00Z", "2026-04-27T10:01:00Z"], [
+        user("Explore the codebase thoroughly. Read the API routes, the data model, the migrations. Identify any inconsistencies, dead code, missing validation. Produce a numbered checklist of fixes with file paths and line numbers, then propose an execution plan that splits into parallel sub-tasks.", "2026-04-27T10:00:00Z"),
+        assistant("2026-04-27T10:01:00Z", ["Task", "Read"]),
       ]),
-      session("l2", ["2026-04-15T10:00:00Z", "2026-04-15T10:01:00Z"], [
-        user("Read the schema in full. Then explore every API route and verify input validation. Produce a checklist with file paths, line numbers, and acceptance criteria. Split into delegable sub-tasks.", "2026-04-15T10:00:00Z"),
-        assistant("2026-04-15T10:01:00Z", ["Task", "Read"]),
+      session("l2", ["2026-04-29T10:00:00Z", "2026-04-29T10:01:00Z"], [
+        user("Read the schema in full. Then explore every API route and verify input validation. Produce a checklist with file paths, line numbers, and acceptance criteria. Split into delegable sub-tasks.", "2026-04-29T10:00:00Z"),
+        assistant("2026-04-29T10:01:00Z", ["Task", "Read"]),
       ]),
       session("l3", ["2026-05-01T10:00:00Z", "2026-05-01T10:01:00Z"], [
         user("Decompose this into parallel sub-agents. Each should produce a structured plan with file paths, criteria, and verification steps before any modification.", "2026-05-01T10:00:00Z"),
@@ -62,9 +64,10 @@ test("shifts detect a real change in prompt length and delegation", () => {
 test("system-injected compaction prompts are excluded from prompt-length metrics", () => {
   const longSummary = "Your task is to create a detailed summary of the conversation so far " + "words ".repeat(500);
   const parsed = {
+    window: fixedWindow(Date.parse("2026-05-11T00:00:00Z")),
     sessions: [
-      session("a", ["2026-01-01T10:00:00Z"], [user(longSummary, "2026-01-01T10:00:00Z")]),
-      session("b", ["2026-01-02T10:00:00Z"], [user("fix it", "2026-01-02T10:00:00Z")]),
+      session("a", ["2026-04-14T10:00:00Z"], [user(longSummary, "2026-04-14T10:00:00Z")]),
+      session("b", ["2026-04-15T10:00:00Z"], [user("fix it", "2026-04-15T10:00:00Z")]),
       session("c", ["2026-05-01T10:00:00Z"], [user("explore the codebase", "2026-05-01T10:00:00Z")]),
       session("d", ["2026-05-02T10:00:00Z"], [user("now refactor this carefully", "2026-05-02T10:00:00Z")]),
     ],
@@ -77,9 +80,10 @@ test("system-injected compaction prompts are excluded from prompt-length metrics
 
 test("vocabulary candidates surface words that appear only in the late half", () => {
   const parsed = {
+    window: fixedWindow(Date.parse("2026-05-11T00:00:00Z")),
     sessions: [
-      session("e", ["2026-01-01T10:00:00Z"], [user("simple change here please", "2026-01-01T10:00:00Z")]),
-      session("e2", ["2026-01-05T10:00:00Z"], [user("simple change again here", "2026-01-05T10:00:00Z")]),
+      session("e", ["2026-04-14T10:00:00Z"], [user("simple change here please", "2026-04-14T10:00:00Z")]),
+      session("e2", ["2026-04-16T10:00:00Z"], [user("simple change again here", "2026-04-16T10:00:00Z")]),
       session("l1", ["2026-05-01T10:00:00Z"], [user("apply enrichment pipeline", "2026-05-01T10:00:00Z")]),
       session("l2", ["2026-05-05T10:00:00Z"], [user("enrichment layer should run", "2026-05-05T10:00:00Z")]),
       session("l3", ["2026-05-10T10:00:00Z"], [user("the enrichment phase here", "2026-05-10T10:00:00Z")]),

@@ -176,7 +176,7 @@ function ingestMessage(session, m, parts, acc) {
   acc.redactionHits += countRedactions(text);
   const textRedacted = redactText(text);
   acc.redactedChars += text.length - textRedacted.length;
-  if (!session.subagent && isCompaction && textRedacted.length > 200) acc.compactionSummaries.push(textRedacted.slice(0, 3000));
+  if (!session.subagent && isCompaction && textRedacted.length > 200) acc.compactionSummaries.push({ ts, text: textRedacted.slice(0, 3000) });
   if (m.id) session.chain.push({ uuid: m.id, parentUuid: m.parentID ?? null, ts });
 
   session.messages.push({
@@ -421,13 +421,16 @@ export function mergeSources(...parsedList) {
   return {
     source: sources.map((p) => p.source).join("+") || "none",
     root: sources[0]?.root ?? null,
-    files: sources.flatMap((p) => p.files ?? []),
+    // A relative log path is unique only within its source.
+    files: sources.flatMap((p) => (p.files ?? []).map((f) => ({ ...f, relPath: `${p.source}/${f.relPath}` }))),
     // Both shipped adapters stamp source per session; the merge seam
     // re-guarantees it so every downstream consumer (digest fan-out, sources
     // summary, forensics scoping) reads one contract even if a future adapter
     // forgets to stamp.
     sessions: sources.flatMap((p) =>
-      (p.sessions ?? []).map((s) => (s.source || !p.source ? s : { ...s, source: p.source }))),
+      (p.sessions ?? []).map((s) => ({
+        ...s, source: s.source || p.source, files: s.files?.map((file) => `${p.source}/${file}`),
+      }))),
     compactionSummaries: sources.flatMap((p) => p.compactionSummaries ?? []),
     redaction: {
       hits: sources.reduce((n, p) => n + (p.redaction?.hits ?? 0), 0),

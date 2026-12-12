@@ -30,7 +30,7 @@ test("prepare writes narrative-input.json without calling the API when a key is 
 
     const r = spawnSync(
       process.execPath,
-      [BIN, "prepare", "--root", root, "--no-opencode", "--no-codex", "--no-pi", "--no-cursor", "--no-kimi", "--no-antigravity", "--no-gemini"],
+      ["--import", "data:text/javascript,Date.now=()=>Date.parse('2026-05-02T00:00:00Z')", BIN, "prepare", "--root", root, "--no-opencode", "--no-codex", "--no-pi", "--no-cursor", "--no-kimi", "--no-antigravity", "--no-gemini"],
       {
         cwd: work,
         encoding: "utf8",

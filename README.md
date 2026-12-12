@@ -29,6 +29,14 @@ Keep `out/profile.md` for your own review and `out/candidate.json` for the submi
 node bin/apply-new.mjs submit --yes
 ```
 
+## The 28-day window
+
+Every profile covers the 28 days ending when you run `prepare` or `generate`. Claude Code deletes transcripts after 30 days by default. Four weeks give everyone the same reporting period and leave two days to submit.
+
+Apply New saves both UTC timestamps in `out/window.json`. `finalize` uses that same window, even if you keep working. A session counts once if at least one message falls between those instants, including both endpoints. Only those messages count. Headless runs count when they overlap the window. Project months describe activity within it.
+
+`submit` checks the window in `out/candidate.json`. After 48 hours, or if you have an older profile without a 28-day window, regenerate before previewing or submitting. The oldest messages may have been deleted.
+
 ## Sources
 
 The tool reads every supported agent CLI it finds on your machine and folds them into one profile. Each source is disclosed in the profile's `sources` block with its capture level: *full* means tamper-evident records the authenticity screen can verify, *structural* means well-formed data without a verification story.
@@ -62,7 +70,7 @@ To keep future transcripts longer, set `cleanupPeriodDays` to a higher number su
 
 ### Other machines
 
-If you run agents on more than one computer, for example a laptop and a remote development box, name each other machine with `--machine user@host` (repeatable); `node bin/apply-new.mjs machines` lists the ones this computer can reach through Tailscale or `~/.ssh/config`. Over SSH, apply-new copies itself to a temporary folder on that machine, reads that machine's logs there with the same sources and the same redaction, and sends back the redacted session records, hashes of sub-agent session IDs, the number of days Claude Code keeps transcripts, and the repository identity and declared stack for each working folder. It matches sessions to folders by hash and keeps the original folder and log file paths on the machine that read them. Raw logs never leave the machine that holds them, and the folder is removed when the read ends. A session synced to two machines counts once. For eligible headless runs each machine sends the repository identity, timing, counts and hashes for matching log files, edited paths and normalized opening prompts. Clones with the same `origin` or a shared root commit count as one project, even after a rename. The most recently active clone supplies the local label. The other machine needs Node 20 or newer and a POSIX shell. The list is saved in `out/machines.json`, so `finalize` and `submit` read the same machines; the profile says how many machines were read.
+If you run agents on more than one computer, for example a laptop and a remote development box, name each other machine with `--machine user@host` (repeatable); `node bin/apply-new.mjs machines` lists the ones this computer can reach through Tailscale or `~/.ssh/config`. Over SSH, apply-new copies itself to a temporary folder on that machine, reads that machine's logs there with the same sources and the same redaction, and sends back the redacted session records, hashed sub-agent session IDs and their message times, the number of days Claude Code keeps transcripts, and the repository identity and declared stack for each working folder. It matches sessions to folders by hash and keeps the original folder and log file paths on the machine that read them. Raw logs never leave the machine that holds them, and the folder is removed when the read ends. The receiving machine applies the window after merging. A session synced to two machines counts once. For eligible headless runs each machine sends the repository identity, timing, counts and hashes for matching log files, edited paths and normalized opening prompts. Clones with the same `origin` or a shared root commit count as one project, even after a rename. The most recently active clone supplies the local label. The other machine needs Node 20 or newer and a POSIX shell. The list is saved in `out/machines.json`, so `finalize` and `submit` read the same machines; the profile says how many machines were read.
 
 ### Connected tools
 
@@ -70,13 +78,13 @@ The report counts MCP calls from the merged logs. For each recognized public int
 
 The report also counts calls to public CLIs in the redacted shell commands from your sessions across all machines read. It checks the executable in each command segment against a fixed list of tools such as `gh`, `aws`, `kubectl` and `docker`. A logged command can fail or be skipped in a chain, and the logs keep only the first 240 characters for this check. The counts measure recorded calls. Counting `gh` works without `--github` and makes no requests to GitHub.
 
-**Optional GitHub searches.** Run `node bin/apply-new.mjs prepare --github` or `generate --github` to use your current GitHub CLI login. On the machine running the command, `gh api` searches across all organizations visible to that login, including private work. It uses whole UTC months from the first through the last month of your profile.
+**Optional GitHub searches.** Run `node bin/apply-new.mjs prepare --github` or `generate --github` to use your current GitHub CLI login. On the machine running the command, `gh api` searches across all organizations visible to that login, including private work. It searches both boundary dates in full, in UTC, and every date between them.
 
 - Pull requests you opened, and how many of those merged in the same window.
 - Pull requests created in the window that you reviewed. The review itself may be later.
-- Commits you authored, and how many match a “Co-authored-by” phrase for Claude, Codex, Cursor, Gemini, Copilot or opencode. Search cannot confirm that the phrase is in the trailer section.
+- Commits you authored with a committer date in the window, and how many match a “Co-authored-by” phrase for Claude, Codex, Cursor, Gemini, Copilot or opencode. Search cannot confirm that the phrase is in the trailer section.
 
-Only counts from GitHub enter the report, narrative input and submission. Search coverage depends on GitHub’s index and your access. A failed or incomplete search skips the whole GitHub block and prints a warning. Without opt-in, Apply New never contacts GitHub. `prepare` and `generate` save the choice in `out/github.json`. Run either without the flag to clear it. `finalize` and `submit` (including `--dry-run`) repeat enabled searches. Submit checks the original profile months again and flags claims above the fresh totals.
+Only counts from GitHub enter the report, narrative input and submission. Search coverage depends on GitHub’s index and your access. A failed or incomplete search skips the whole GitHub block and prints a warning. Without opt-in, Apply New never contacts GitHub. `prepare` and `generate` save the choice in `out/github.json`. Run either without the flag to clear it. `finalize` and `submit` (including `--dry-run`) repeat enabled searches. Submit checks the original UTC dates again and flags claims above the fresh totals.
 
 ## What we look at
 
@@ -90,15 +98,15 @@ Six lenses, all built from your logs.
 
 **How deeply Claude is your practice.** Active days over the observed window, median sessions per active day, session depth, longest streak, peak day. The difference between *daily driver, deep sessions* and *occasional, short bursts on specific tasks*.
 
-**How you spread your work.** Sessions per product, concentration on your top products, products carried across months. Two sessions each across twenty products reads as portfolio steering; nine sessions each across nine products reads as sustained building. Both are legitimate shapes, and they match different projects.
+**How you spread your work.** Sessions per product, concentration on your top products, products active in at least two of the four weeks. Two sessions each across twenty products reads as portfolio steering; nine sessions each across nine products reads as sustained building. Both are legitimate shapes, and they match different projects.
 
 **How fluent you are in the agentic stack.** Three axes: what you use (sub-agents, MCP servers, slash commands you invoke), what you build (skills, commands, hooks, the `CLAUDE.md` and `AGENTS.md` files you write), and how you organise work (planning, subtask tracking, clarifying before assuming). All counts. Custom MCP servers and custom skills are counted but never named (they can carry client information).
 
-Plus a trajectory block (how your behavior shifted across the observed window), three to five representative projects (adaptive: flagships by significance, extra slots only for type diversity or comparable significance) — each carrying per-product orchestration counts: sessions per agent CLI (with overlapping vs disjoint activity periods), sub-agent delegations, and headless agent-dispatch commands (to the same tool or another; all lower bounds) — and a groundedness check (the prose has to track back to the data; below 60%, submission is blocked).
+Plus a trajectory block (how your first 14 days compare with your last 14), three to five representative projects (adaptive: flagships by significance, extra slots only for type diversity or comparable significance) — each carrying per-product orchestration counts: sessions per agent CLI (with overlapping vs disjoint activity periods), sub-agent delegations, and headless agent-dispatch commands (to the same tool or another; all lower bounds) — and a groundedness check (the prose has to track back to the data; below 60%, submission is blocked).
 
 At submit time everything is re-checked, not trusted: groundedness is recomputed on the file as it is now, the structured numbers are re-derived from your logs and any enabled GitHub searches (the profile can't claim more sessions or commits than the logs contain), and the intake recomputes groundedness and the structural invariants server-side on what it receives. An incoherent hand-edit of `candidate.json` doesn't survive the trip; the log-level re-derivation runs only on your machine, since your logs never leave it.
 
-The profile also discloses its own coverage: a `sources` block records which log sources were read, at what capture level (*full* = tamper-evident records the authenticity screen can verify; *structural* = well-formed data without a verification story), and how many sessions each contributed. The log window and log counts are **lower bounds** of your real activity — logs rotate and old sessions are pruned, so what the tool can still see is never more than what you did. Like the authenticity score, this is a screen, not proof.
+The profile also discloses its own coverage: a `sources` block records which log sources were read, at what capture level (*full* = tamper-evident records the authenticity screen can verify; *structural* = well-formed data without a verification story), and how many sessions each contributed. The log counts are **lower bounds** of your real activity — logs rotate and old sessions are pruned, so what the tool can still see is never more than what you did. Like the authenticity score, this is a screen, not proof.
 
 ## What it isn't
 

@@ -21,6 +21,8 @@ const MAX_ATTACHMENT = 10 * 1024 * 1024;
 const TOP = ["schema", "generatedAt", "contact", "window", "volume", "sources", "summary", "domains", "projects",
   "otherProjects", "cognitive", "aiRelationship", "agenticLiteracy", "intensity", "distribution", "trajectory",
   "stackAdopted", "groundedness"];
+const DISTRIBUTION = ["products", "sessions", "meanSessionsPerProduct", "medianSessionsPerProduct",
+  "top3Share", "multiWeekProducts", "multiWeekShare", "shape", "narrative"];
 const AUTHENTICITY = ["score", "manifestHash", "note"];
 const CONTACT = ["name", "email", "city", "status"];
 // Domain counts come from the model's grouping and cannot be re-derived.
@@ -61,6 +63,8 @@ export function buildPayload(profile) {
   if (profile.schema !== "playnew-profile/v1") throw new Error(`expected schema playnew-profile/v1, got ${profile.schema}`);
   if (!profile.contact?.email) throw new Error("missing contact.email: regenerate the profile with all fields");
   const payload = pick(profile, TOP);
+  if (profile.window) payload.window = pick(profile.window, ["from", "to", "days"]);
+  if (profile.distribution) payload.distribution = pick(profile.distribution, DISTRIBUTION);
   payload.contact = pick(profile.contact, CONTACT);
   if ("authenticity" in profile) {
     payload.authenticity = pick(profile.authenticity, AUTHENTICITY);

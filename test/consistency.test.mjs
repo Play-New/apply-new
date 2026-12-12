@@ -253,34 +253,37 @@ test("logs: orchestration growth since generation stays green (one-directional g
 // The gate read `g.score != null && g.score < 60` — a profile whose prose had
 // fewer than 4 checkable anchors scored null and sailed through the exact gate
 // built to stop ungrounded prose, while the intake flags precisely that case.
+const window = { from: "2026-03-01T00:00:00.000Z", to: "2026-03-29T00:00:00.000Z", days: 28 };
+const gate = (args) => submitBlockers({ profile: { window, generatedAt: window.to }, now: Date.parse(window.to), ...args });
+
 // submitBlockers is the single pure gate every submit path consults.
 test("gate: unscored groundedness (null score) blocks like low groundedness", () => {
-  const b = submitBlockers({ groundedness: { score: null, supported: 0, total: 2 }, sessions: 5 });
+  const b = gate({ groundedness: { score: null, supported: 0, total: 2 }, sessions: 5 });
   assert.ok(b.some((x) => x.kind === "groundedness-unscored"), JSON.stringify(b));
 });
 
 test("gate: 59 blocks, 60 passes", () => {
-  assert.ok(submitBlockers({ groundedness: { score: 59 }, sessions: 5 }).some((x) => x.kind === "groundedness-low"));
-  assert.deepEqual(submitBlockers({ groundedness: { score: 60 }, sessions: 5 }), []);
+  assert.ok(gate({ groundedness: { score: 59 }, sessions: 5 }).some((x) => x.kind === "groundedness-low"));
+  assert.deepEqual(gate({ groundedness: { score: 60 }, sessions: 5 }), []);
 });
 
 test("gate: consistency issues block with a count", () => {
-  const b = submitBlockers({ issues: ["a", "b"], groundedness: { score: 100 }, sessions: 5 });
+  const b = gate({ issues: ["a", "b"], groundedness: { score: 100 }, sessions: 5 });
   assert.deepEqual(b, [{ kind: "consistency", count: 2 }]);
 });
 
 // Verification that cannot run stops the submit: there is no bypass, and a
 // profile checked against no logs at all was not checked.
 test("gate: nothing clears a blocker", () => {
-  assert.ok(submitBlockers({ issues: ["a"], groundedness: { score: null }, sessions: 5, force: true }).length >= 2);
+  assert.ok(gate({ issues: ["a"], groundedness: { score: null }, sessions: 5, force: true }).length >= 2);
 });
 
 test("gate: no logs read blocks", () => {
-  assert.deepEqual(submitBlockers({ issues: [], groundedness: { score: 92 }, sessions: 0 }), [{ kind: "no-logs" }]);
-  assert.deepEqual(submitBlockers({ issues: [], groundedness: { score: 92 } }), [{ kind: "no-logs" }]);
+  assert.deepEqual(gate({ issues: [], groundedness: { score: 92 }, sessions: 0 }), [{ kind: "no-logs" }]);
+  assert.deepEqual(gate({ issues: [], groundedness: { score: 92 } }), [{ kind: "no-logs" }]);
 });
 
 
 test("gate: a clean, scored profile passes", () => {
-  assert.deepEqual(submitBlockers({ issues: [], groundedness: { score: 92 }, sessions: 5 }), []);
+  assert.deepEqual(gate({ issues: [], groundedness: { score: 92 }, sessions: 5 }), []);
 });

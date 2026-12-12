@@ -104,7 +104,7 @@ export function computeFingerprint(parsed, { tz = DEFAULT_TZ } = {}) {
       userMessages: user,
       assistantMessages: assistant,
       toolUses,
-      activeDays: days.size,
+      activeDays: Math.min(days.size, parsed.window?.days ?? Infinity),
       activeDaysTimezone: tz, // recorded so the count is reproducible (CONTRIBUTING: determinism)
       // firstDay/lastDay bucket in the SAME zone as activeDays — otherwise a
       // UTC span could be self-reportedly shorter than the tz-bucketed activeDays.

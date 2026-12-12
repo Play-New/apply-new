@@ -94,21 +94,16 @@ function direction(early, late, threshold = 0.15) {
   return delta > 0 ? "up" : "down";
 }
 
-// Split sessions by their first timestamp at the midpoint of the global window.
-function splitHalves(parsed) {
-  const sessTs = parsed.sessions
-    .map((s) => ({ s, t: Number.isFinite(ms(s.firstTs)) ? ms(s.firstTs) : null }))
-    .filter((x) => x.t != null)
-    .sort((a, b) => a.t - b.t);
-  if (sessTs.length < 4) return { early: [], late: [], midpoint: null };
-  const tMin = sessTs[0].t;
-  const tMax = sessTs.at(-1).t;
-  const mid = (tMin + tMax) / 2;
-  return {
-    early: sessTs.filter((x) => x.t < mid).map((x) => x.s),
-    late: sessTs.filter((x) => x.t >= mid).map((x) => x.s),
-    midpoint: new Date(mid).toISOString().slice(0, 7),
-  };
+// A resumed session contributes only the messages active in each half.
+function splitHalves(parsed, mid) {
+  const early = [], late = [];
+  for (const s of parsed.sessions) {
+    const before = [], after = [];
+    for (const m of s.messages) (ms(m.ts) < mid ? before : after).push(m);
+    if (before.length) early.push({ messages: before });
+    if (after.length) late.push({ messages: after });
+  }
+  return { early, late, midpoint: new Date(mid).toISOString().slice(0, 10) };
 }
 
 // Exclude system-injected user messages from the median: compaction summary
@@ -151,8 +146,9 @@ function metricsFor(sessions) {
   };
 }
 
-function computeShifts(parsed) {
-  const { early, late, midpoint } = splitHalves(parsed);
+function computeShifts(parsed, mid) {
+  if (parsed.sessions.length < 4) return { available: false };
+  const { early, late, midpoint } = splitHalves(parsed, mid);
   if (!early.length || !late.length) return { available: false };
   const e = metricsFor(early);
   const l = metricsFor(late);
@@ -200,13 +196,8 @@ function computeTopics(parsed) {
     }));
 }
 
-function computeNewVocabulary(parsed) {
-  const earlyTs = [];
-  // First pass to find median session timestamp = "midpoint"
-  for (const s of parsed.sessions) if (s.firstTs && ms(s.firstTs)) earlyTs.push(ms(s.firstTs));
-  if (earlyTs.length < 4) return [];
-  earlyTs.sort((a, b) => a - b);
-  const mid = earlyTs[Math.floor(earlyTs.length / 2)];
+function computeNewVocabulary(parsed, mid) {
+  if (parsed.sessions.length < 4) return [];
 
   // word -> { firstSeenTs, latePrompts, total }
   // We produce CANDIDATES here: late-only words that recur. Telling
@@ -251,12 +242,13 @@ function computeNewVocabulary(parsed) {
 }
 
 export function buildTrajectory(parsed) {
+  const mid = (ms(parsed.window?.from) + ms(parsed.window?.to)) / 2;
   return {
-    shifts: computeShifts(parsed),
+    shifts: computeShifts(parsed, mid),
     topics: computeTopics(parsed),
     // Raw recurring-late words. The LLM step picks the technical/domain ones
     // out of this list and writes them into trajectory.vocabularyAdopted on
     // the final profile.
-    vocabularyCandidates: computeNewVocabulary(parsed),
+    vocabularyCandidates: computeNewVocabulary(parsed, mid),
   };
 }

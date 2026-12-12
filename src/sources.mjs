@@ -98,9 +98,11 @@ export function readAllSources({ claudeRoot, sources }) {
       if (!s.subagent && !s.headless) return true;
       const source = s.source || "claude-code";
       if (s.subagent) {
-        // Only a digest of the id travels between machines to identify synced copies.
-        if (!children.has(source)) children.set(source, new Set());
-        children.get(source).add(createHash("sha256").update(String(s.sessionId)).digest("hex"));
+        // Only hashed IDs and message times are needed for deduplication and windowing.
+        if (!children.has(source)) children.set(source, new Map());
+        const id = createHash("sha256").update(String(s.sessionId)).digest("hex");
+        const times = (s.messageTimes ?? s.messages.map((m) => m.ts)).map(Date.parse).filter(Number.isFinite);
+        children.get(source).set(id, { id, times });
       } else {
         headless[source] = (headless[source] ?? 0) + 1;
         batch.push(s);
@@ -117,7 +119,7 @@ export function readAllSources({ claudeRoot, sources }) {
     return { ...parsed, sessions, files };
   });
   const merged = kept.length > 1 ? mergeSources(...kept) : kept[0];
-  const subagentIds = Object.fromEntries([...children].map(([source, ids]) => [source, [...ids]]));
+  const subagentIds = Object.fromEntries([...children].map(([source, ids]) => [source, [...ids.values()]]));
   return { ...merged, headless, headlessRuns: runs.sort(byStart), subagentIds };
 }
 

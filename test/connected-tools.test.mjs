@@ -25,10 +25,10 @@ function fixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const logs = join(dir, "logs", "-sprout");
   mkdirSync(logs, { recursive: true });
-  const add = (id, month, command, flags = {}) => {
+  const add = (id, date, command, flags = {}) => {
     const row = (type, content) => ({
       type, sessionId: id, cwd: "C:/imaginary/sprout", entrypoint: "cli", ...flags,
-      timestamp: month + "-12T23:00:00Z", message: { role: type, content },
+      timestamp: date + "T23:00:00Z", message: { role: type, content },
     });
     const calls = command
       ? [{ type: "tool_use", id: "fake-shell", name: "Bash", input: { command } }]
@@ -39,15 +39,15 @@ function fixture(t) {
       row("assistant", calls),
     ].map((r) => JSON.stringify(r)).join("\n") + "\n");
   };
-  add("sprout", "2023-12");
-  add("petal", "2024-02");
+  add("sprout", "2023-12-04");
+  add("petal", "2023-12-29");
   const read = (file) => readFileSync(join(dir, "out", file), "utf8");
   const save = (file, value) => writeFileSync(join(dir, "out", file), JSON.stringify(value));
   const narrative = {
-    summary: "2 sessions across 2 months.", cognitive: { narrative: "2 instructions and 2 reads." },
+    summary: "2 sessions across 2 weeks.", cognitive: { narrative: "2 instructions and 2 reads." },
     projects: [{ id: "p1", domain: "plant care", did: "Improved watering." }],
   };
-  function cli(args, answers = totals, status = 0) {
+  function cli(args, answers = totals, status = 0, daysLater = 0) {
     writeFileSync(join(dir, "calls.jsonl"), "");
     const result = spawnSync(process.execPath, [
       "--import", new URL("./fake-gh.mjs", import.meta.url).href,
@@ -55,7 +55,7 @@ function fixture(t) {
       "--root", "logs", "--no-codex", "--no-opencode", "--no-pi", "--no-cursor", "--no-kimi",
       "--no-antigravity", "--no-gemini", "--name", "Quillix", "--email", contact.email, "--city", "Fernvale", "--status", "looking",
     ], { cwd: dir, encoding: "utf8", timeout: 15000, env: {
-      ...process.env, ANTHROPIC_API_KEY: "", FAKE_SEARCH: JSON.stringify(answers), HOME: dir, USERPROFILE: dir,
+      ...process.env, ANTHROPIC_API_KEY: "", DAYS_LATER: String(daysLater), FAKE_SEARCH: JSON.stringify(answers), HOME: dir, USERPROFILE: dir,
     } });
     assert.equal(result.status, status, result.stderr + result.stdout);
     assert.doesNotMatch(result.stdout + result.stderr, leak);
@@ -76,10 +76,45 @@ test("prepare without --github makes zero calls and clears a previous yes", (t) 
   assert.equal(f.json("payload-preview.json").connectedTools.github, undefined);
 });
 
-test("gh searches whole UTC months once each, returning only deterministic counts", (t) => {
+test("prepare pins finalize and submit to the same instant even after new messages arrive", (t) => {
+  const f = fixture(t);
+  f.add("expired", "2023-12-03", "docker ps");
+  f.add("child", "2023-12-30", "gh help", { isSidechain: true });
+  f.add("old-child", "2023-12-03", "gh help", { isSidechain: true });
+  f.cli(["prepare"]);
+  const window = f.json("window.json");
+  assert.deepEqual(window, { from: "2023-12-04T00:00:00.000Z", to: "2024-01-01T00:00:00.000Z", days: 28 });
+  const input = f.json("narrative-input.json");
+  assert.equal(input.aiRelationship.sampledPrompts, 2);
+  assert.equal(input.distribution.multiWeekProducts, 1);
+  assert.equal(input.intensity.observedDays, 28);
+  f.add("tomorrow", "2024-01-01", "docker ps");
+  f.save("narrative.json", f.narrative);
+  f.cli(["finalize"], totals, 0, 1);
+  const p = f.json("candidate.json");
+  assert.deepEqual(p.window, window);
+  assert.equal(p.generatedAt, window.to);
+  assert.equal(p.volume.sessions, 2);
+  assert.equal(p.volume.subagentSessions, 1);
+  f.save("window.json", {});
+  f.cli(["submit", "--dry-run"], totals, 0, 1);
+  const preview = f.json("payload-preview.json");
+  assert.deepEqual(preview.window, window);
+  assert.deepEqual(preview.volume, p.volume);
+  assert.equal(preview.connectedTools.cli, undefined);
+  for (const flag of ["--dry-run", "--yes"]) {
+    const { stderr } = f.cli(["submit", flag, "--endpoint", "https://example.invalid"], totals, 2, 3);
+    assert.match(stderr, /regenerate.*oldest.*deleted/i);
+  }
+  delete p.window.days;
+  f.save("candidate.json", p);
+  assert.match(f.cli(["submit", "--dry-run"], totals, 2).stderr, /regenerate.*oldest.*deleted/i);
+});
+
+test("gh searches the fixed UTC date range once each, returning only deterministic counts", (t) => {
   const f = fixture(t);
   const { calls } = f.cli(["prepare", "--github"]);
-  const range = "2023-12-01..2024-02-29";
+  const range = "2023-12-04..2024-01-01";
   const commits = "author:@me author-date:" + range;
   assert.deepEqual(calls.map(({ args }) => args.find((s) => s.startsWith("q="))), [
     "q=is:pr author:@me created:" + range,
@@ -238,16 +273,16 @@ test("finalize recalls consent, renders counts and submit rechecks the original 
   const profile = f.json("candidate.json");
   f.cli(["finalize"]);
   const again = f.json("candidate.json");
-  assert.deepEqual({ ...again, generatedAt: profile.generatedAt }, profile);
+  assert.deepEqual(again, profile);
   assert.deepEqual(profile.connectedTools, { github, mcp: { linear: { calls: 2, reads: 2, writes: 0 } }, customCalls: 2 });
   assert.match(f.read("profile.md"), /## How they use coding agents[^]*### Connected tools[^]*GitHub[^]*51[^]*linear[^]*2 reads/);
-  f.add("bud", "2024-03");
+  f.add("bud", "2024-01-01");
   const { calls } = f.cli(["submit", "--dry-run"], [55, ...totals.slice(1)]);
   assert.equal(calls.length, 5);
-  for (const { args } of calls) assert.match(args.join(" "), /2023-12-01\.\.2024-02-29/);
+  for (const { args } of calls) assert.match(args.join(" "), /2023-12-04\.\.2024-01-01/);
   const rebuilt = f.json("payload-preview.json").connectedTools;
   assert.equal(rebuilt.github.opened, 55);
-  assert.equal(rebuilt.mcp.linear.reads, 3);
+  assert.equal(rebuilt.mcp.linear.reads, 2);
   assert.doesNotMatch(f.read("payload-preview.json"), leak);
   f.cli(["submit", "--dry-run"], [50, ...totals.slice(1)], 2);
   assert.equal(f.json("payload-preview.json").connectedTools.github.opened, 50);
@@ -259,12 +294,14 @@ test("generate saves consent and submit discards stale GitHub counts on failure"
   f.save("narrative.json", f.narrative);
   f.cli(["generate", "--github", "--narrative-file", "out/narrative.json"]);
   assert.deepEqual(f.json("candidate.json").connectedTools.github, github);
+  assert.deepEqual(f.json("window.json"), f.json("candidate.json").window);
+  assert.equal(f.json("candidate.json").generatedAt, "2024-01-01T00:00:00.000Z");
   assert.match(f.cli(["submit", "--dry-run"], ["HTTP 401"]).stderr, /GitHub/);
   assert.equal(f.json("payload-preview.json").connectedTools.github, undefined);
   const p = f.json("candidate.json");
   p.window.to = "2024-13 org:phantom-orbit";
   f.save("candidate.json", p);
-  assert.deepEqual(f.cli(["submit", "--dry-run"]).calls, []);
+  assert.deepEqual(f.cli(["submit", "--dry-run"], totals, 2).calls, []);
 });
 
 const session = (sessionId, names) => ({
@@ -411,13 +448,13 @@ test("CLI names and counts ground narrative citations only for observed public t
 
 test("CLI counts render alongside MCP for personal sessions and submit rebuilds them without GitHub", (t) => {
   const f = fixture(t);
-  f.add("sprout", "2023-12", "/phantom-tools/gh status && gh help; vaultworm phantom-orbit");
-  f.add("seed", "2024-02", "aws help", { entrypoint: "sdk-cli" });
-  f.add("leaf", "2024-02", "vercel ls", { isSidechain: true });
+  f.add("sprout", "2023-12-04", "/phantom-tools/gh status && gh help; vaultworm phantom-orbit");
+  f.add("seed", "2023-12-29", "aws help", { entrypoint: "sdk-cli" });
+  f.add("leaf", "2023-12-29", "vercel ls", { isSidechain: true });
   f.cli(["prepare"]);
   f.save("narrative.json", f.narrative);
   f.cli(["finalize"]);
-  f.add("bud", "2024-03", "gh help | docker ps");
+  f.add("bud", "2023-12-30", "gh help | docker ps");
   assert.deepEqual(f.cli(["submit", "--dry-run"]).calls, []);
   assert.deepEqual(f.json("payload-preview.json").connectedTools.cli, { gh: 3, docker: 1 });
   for (const file of ["narrative-input.json", "candidate.json"]) {
