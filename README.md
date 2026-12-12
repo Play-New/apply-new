@@ -48,9 +48,15 @@ Every source uses the same session model. Before any lens reads the logs, Apply 
 
 Each `--<source>-root <dir>` flag overrides the default location. What never gets opened per source (credential files, config, telemetry) is enumerated in [PRIVACY.md](PRIVACY.md). ChatGPT / Claude.ai exports are on the roadmap.
 
+### Claude Code log retention
+
+Claude Code deletes transcripts after 30 days by default. Apply New reads only `cleanupPeriodDays` from `~/.claude/settings.json` on each machine, even with a custom log root. If the file or key is missing, it assumes 30 days. At 30 days or less, `prepare` and `generate` warn you and both reports show how many machines are affected under “How this was measured”.
+
+To keep future transcripts longer, set `cleanupPeriodDays` to a higher number such as `90` in that file on each affected machine. This cannot recover transcripts Claude Code has already deleted.
+
 ### Other machines
 
-If you run agents on more than one computer, for example a laptop and a remote development box, name each other machine with `--machine user@host` (repeatable); `node bin/apply-new.mjs machines` lists the ones this computer can reach through Tailscale or `~/.ssh/config`. Over SSH, apply-new copies itself to a temporary folder on that machine, reads that machine's logs there with the same sources and the same redaction, and sends back the redacted session records, hashes of sub-agent session IDs, and the repository identity and declared stack for each working folder. Raw logs never leave the machine that holds them, and the folder is removed when the read ends. A session synced to two machines counts once; the same repository on two machines (same `origin`) is one project. The other machine needs Node 20 or newer and a POSIX shell. The list is saved in `out/machines.json`, so `finalize` and `submit` read the same machines; the profile says how many machines were read.
+If you run agents on more than one computer, for example a laptop and a remote development box, name each other machine with `--machine user@host` (repeatable); `node bin/apply-new.mjs machines` lists the ones this computer can reach through Tailscale or `~/.ssh/config`. Over SSH, apply-new copies itself to a temporary folder on that machine, reads that machine's logs there with the same sources and the same redaction, and sends back the redacted session records, hashes of sub-agent session IDs, the number of days Claude Code keeps transcripts, and the repository identity and declared stack for each working folder. Raw logs never leave the machine that holds them, and the folder is removed when the read ends. A session synced to two machines counts once; the same repository on two machines (same `origin`) is one project. The other machine needs Node 20 or newer and a POSIX shell. The list is saved in `out/machines.json`, so `finalize` and `submit` read the same machines; the profile says how many machines were read.
 
 ### Connected tools
 

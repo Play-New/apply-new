@@ -1,6 +1,6 @@
 // Other machines the person works on, read over SSH. Each machine reduces its
 // own logs: this copy of apply-new is shipped to a temporary folder there, runs
-// `export`, and only the redacted session records come back. Raw logs never
+// `export`, and sends back redacted records, product facts and retention days. Raw logs never
 // leave the machine that holds them, and the folder is removed when it ends.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -12,8 +12,21 @@ import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import { StringDecoder } from "node:string_decoder";
 import { productFacts } from "./digest.mjs";
+import { readLocal } from "./local-file.mjs";
 
 const FORMAT = "apply-new/machine/v1";
+const DEFAULT_RETENTION_DAYS = 30;
+
+export function claudeRetentionDays() {
+  const dir = join(homedir(), ".claude");
+  try {
+    const days = JSON.parse(readLocal(dir, join(dir, "settings.json"), 1024 * 1024))?.cleanupPeriodDays;
+    if (Number.isFinite(days) && days >= 0) return days;
+  } catch {
+    // A JSON parse error can quote unrelated settings.
+  }
+  return DEFAULT_RETENTION_DAYS;
+}
 
 // A destination the person names: [user@]host, nothing ssh could read as an
 // option and nothing a shell could read as a command.
@@ -171,8 +184,11 @@ export function mergeMachines(local, remotes) {
     for (const [k, v] of Object.entries(r.backends ?? {})) backends[k] ??= v;
   });
   headlessRuns.sort((a, b) => `${a.from}|${a.folder}`.localeCompare(`${b.from}|${b.folder}`));
-  const source = [...new Set([local, ...remotes].flatMap((p) => String(p.source ?? "").split("+")).filter(Boolean))].join("+");
-  return { ...local, source, sessions, files, headless, headlessRuns, subagentIds, redaction, compactionSummaries, backends, machines: 1 + remotes.length };
+  const all = [local, ...remotes];
+  const source = [...new Set(all.flatMap((p) => String(p.source ?? "").split("+")).filter(Boolean))].join("+");
+  const shortRetentionMachines = all.filter(({ retentionDays }) =>
+    Number.isFinite(retentionDays) && retentionDays >= 0 && retentionDays <= DEFAULT_RETENTION_DAYS).length;
+  return { ...local, source, sessions, files, headless, headlessRuns, subagentIds, redaction, compactionSummaries, backends, machines: all.length, shortRetentionMachines };
 }
 
 // Read one machine. A failure to connect (ssh exits 255) is retried with
