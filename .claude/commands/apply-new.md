@@ -76,9 +76,11 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
      --narrative-file out/narrative.json \
      --name "<name>" --email "<email>" --city "<city>" --status "<status>"
    ```
-   This writes `out/candidate.json` (for agents) and `out/profile.md` (for humans).
+   This writes `out/candidate.json`, `out/profile.md` and `out/profile.share.md`.
 
-6. **Show `out/profile.md`** to the candidate, then ask the four review questions below **ONE AT A TIME, in order**. Wait for an answer before moving to the next. **Do NOT enumerate them in a single block** — the goal is a conversation, not a survey.
+6. **Show `out/profile.md` for private review.** Explain that it contains local project names. To forward the report, share only `out/profile.share.md`. It keeps your first name, status, narrative, domain labels and notes, stack and artifact labels. Like submission, it omits local repository labels and per-domain counts. It also omits your email and city.
+
+   Ask the review questions below **ONE AT A TIME, in order**. Wait for an answer before moving to the next. **Do NOT enumerate them in a single block** — the goal is a conversation, not a survey.
 
    **Question 1 — Representative projects.** State the ones that were auto-selected (3 to 5) with their repoLabel ("acme-storefront — e-commerce storefront", etc.) and ask if any should be swapped for one from the inventory. After their answer, edit `out/candidate.json` if needed.
 
@@ -96,11 +98,13 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
 
    **Question 3 — Narrative refinements.** Ask if anything in the summary, cognitive narrative, trajectory narrative, or per-project text reads off. If yes, rewrite `out/narrative.json` (same hard rules) and run finalize again.
 
-7. **Clean up.** Delete `out/narrative-input.json` once the candidate is satisfied (it contains your real project labels). Keep `out/narrative.json`, `out/candidate.json`, `out/profile.md`.
+7. **Clean up.** Delete `out/narrative-input.json` once the candidate is satisfied (it contains your real project labels). Keep `out/narrative.json`, `out/candidate.json`, `out/profile.md` and `out/profile.share.md`.
 
 8. **Mention the groundedness score.** The `assembleProfile` step writes `profile.groundedness.score` — show it to the candidate, e.g. "Groundedness: 92% of the verifiable anchors in the prose match your logs." If anomalies are interesting, glance at them (they're surfaced again at submit).
 
-9. **Tell them how to submit, when ready.** Do NOT submit yourself. Say:
+9. **Tell them how to share or submit, when ready.** Do NOT submit yourself. Say:
+   > "To share the report with someone, send only `out/profile.share.md`. Keep `out/profile.md` and `out/candidate.json` private."
+   >
    > "When you're ready to submit it to Play New, close this session and run `node bin/apply-new.mjs submit --yes` from this folder. The profile stays on your machine until you send it. You can also keep it just for yourself. To see exactly what would be sent first — repository names already stripped — run `node bin/apply-new.mjs submit --dry-run`: it writes `out/payload-preview.json` and sends nothing to Play New. If you opted into GitHub, the preview repeats those searches."
 
    (If the candidate prefers the shorter `apply-new submit --yes`, they can `npm link` once from the repo — but `node bin/apply-new.mjs` works without any setup.)

@@ -5,7 +5,7 @@
 // Sub-commands (default: generate — save locally, no submit):
 //
 //   apply-new                      # = apply-new generate
-//   apply-new generate             # build out/profile.md + out/candidate.json locally
+//   apply-new generate             # build candidate.json and both Markdown reports in out/
 //   apply-new prepare              # only emit out/narrative-input.json (no narrative)
 //   apply-new finalize             # finalize using --narrative-file out/narrative.json
 //   apply-new submit               # POST out/candidate.json to Play New intake
@@ -160,8 +160,7 @@ try {
   process.exit(2);
 }
 
-// Every generated file (narrative-input.json, narrative.json, candidate.json,
-// profile.md) lands in ./out — never in the repo root.
+// Every generated file lands in ./out — never in the repo root.
 const OUT_DIR = "out";
 const outDir = () => {
   const out = join(process.cwd(), OUT_DIR);
@@ -251,8 +250,10 @@ function writeProfile(out, profile) {
   writeFileSync(join(out, "candidate.json"), JSON.stringify(profile, null, 2));
   const md = renderMarkdown(profile);
   writeFileSync(join(out, "profile.md"), md);
+  writeFileSync(join(out, "profile.share.md"), renderMarkdown(profile, { shareable: true }));
   console.log(md);
-  console.log(`Saved: ${OUT_DIR}/candidate.json + ${OUT_DIR}/profile.md`);
+  console.log(`Saved for private review: ${OUT_DIR}/candidate.json + ${OUT_DIR}/profile.md`);
+  console.log(`To share the report: ${OUT_DIR}/profile.share.md`);
   console.log(`To submit to Play New when ready:  apply-new submit`);
 }
 
