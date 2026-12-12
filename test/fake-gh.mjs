@@ -17,5 +17,10 @@ child.spawnSync = (command, args, options) => {
     items: [{ repository: "phantom-orbit/phantom-fern", title: "phantom-title" }],
   }) };
 };
-timers.setTimeout = async (ms) => record({ delay: ms });
+let now = Date.UTC(2024, 0, 1);
+Date.now = () => now;
+timers.setTimeout = async (ms) => {
+  record({ delay: ms });
+  now += ms;
+};
 syncBuiltinESMExports();
