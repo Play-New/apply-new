@@ -50,6 +50,10 @@ The profile is read by people making real decisions, so its numbers carry weight
 - **Custom MCP servers, skills, and commands surface as counts only**, never names
   (they can carry client information).
 - PII redaction (`src/redact.mjs`) runs before anything else sees the logs.
+- **Real profiles stay out of development.** Tests and briefs to any model use invented
+  fixtures. When a real profile must be shown to a reviewer or another model, share
+  `out/profile.share.md` only, never `candidate.json`, `profile.md` or
+  `narrative-input.json`, which carry contact details and local folder names.
 - Nothing is transmitted until the candidate explicitly runs `submit --yes`. See
   [PRIVACY.md](PRIVACY.md) — including §2a on the three narrative paths.
 
