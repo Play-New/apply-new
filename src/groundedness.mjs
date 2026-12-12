@@ -181,7 +181,10 @@ function collectSupportPool(profile) {
     for (const t of o.type ?? []) tags.add(t);
   }
 
-  for (const [, n] of connectedEntries(profile?.connectedTools)) addNumber(n);
+  for (const [field, n] of connectedEntries(profile?.connectedTools)) {
+    addNumber(n);
+    if (field.startsWith("cli.") && n > 0) tech.add(field.slice(4));
+  }
   const u = profile?.agenticLiteracy?.uses;
   const hr = u?.headlessRuns;
   for (const n of [hr?.runs, hr?.folders, hr?.peakParallel, u?.skillInvocations, u?.agentMessages, u?.backgroundTasks, u?.workflows]) if (Number(n) >= 2) addNumber(n);

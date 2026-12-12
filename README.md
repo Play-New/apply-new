@@ -56,6 +56,8 @@ If you run agents on more than one computer, for example a laptop and a remote d
 
 The report counts MCP calls from the merged logs. For each recognized public integration, such as Linear or Slack, it shows total calls, reads and writes. The first verb in the action name determines the split. Reads use `get`, `list`, `search`, `query` or `fetch`. Writes use `create`, `save`, `update`, `delete`, `comment`, `send` or `merge`. Other verbs count only toward the total. These are calls, so a failed write still counts. Custom integrations share one call count. This step uses no credentials or tool APIs.
 
+The report also counts calls to public CLIs in the redacted shell commands from your sessions across all machines read. It checks the executable in each command segment against a fixed list of tools such as `gh`, `aws`, `kubectl` and `docker`. A logged command can fail or be skipped in a chain, and the logs keep only the first 240 characters for this check. The counts measure recorded calls. Counting `gh` works without `--github` and makes no requests to GitHub.
+
 **Optional GitHub searches.** Run `node bin/apply-new.mjs prepare --github` or `generate --github` to use your current GitHub CLI login. On the machine running the command, `gh api` searches across all organizations visible to that login, including private work. It uses whole UTC months from the first through the last month of your profile.
 
 - Pull requests you opened, and how many of those merged in the same window.

@@ -39,7 +39,7 @@ You may also receive an AGENTIC_LITERACY block with three groups of counts:
   - uses: sub-agent delegations, task-tracking events, slash commands (built-in vs custom), MCP servers (public vs custom).
   - builds: skills / commands / agents / hooks authored, CLAUDE.md and AGENTS.md files written.
   - designs: ExitPlanMode, TodoWrite, AskUserQuestion invocations.
-You may cite connectedTools counts in agentic_literacy. MCP reads and writes are inferred from tool names. Other calls contribute only to totals. GitHub reviewed counts PRs created in the window and reviewed at any time. agentCoauthored counts commit message matches, which cannot verify a trailer. Never infer that all GitHub activity involved an agent.
+You may cite connectedTools counts in agentic_literacy. You may name the public executables in connectedTools.cli when citing their logged shell calls. Never infer success or service activity from these counts. MCP reads and writes are inferred from tool names. Other calls contribute only to totals. GitHub reviewed counts PRs created in the window and reviewed at any time. agentCoauthored counts commit message matches, which cannot verify a trailer. Never infer that all GitHub activity involved an agent.
 
 Write 2-3 sentences in agentic_literacy.narrative describing what the logs show this person doing with their agent setup. Name actions, with counts where the input has them (e.g. "has authored custom commands"; "integrates a custom MCP server"; "orchestrates extensively via sub-agents"; "tracks-while-running rather than plans-first"). **NEVER name any custom skill, custom command, custom MCP server, project, client, or company** — only describe in the abstract. Evidence-based, no labels.
 

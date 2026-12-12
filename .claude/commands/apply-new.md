@@ -60,7 +60,7 @@ The default is **save, don't submit**. Submitting is a separate, explicit action
    }
    ```
 
-   You may cite `connectedTools` counts in `agentic_literacy`. Report MCP calls as attempts, with reads and writes inferred from action names. Count custom calls only in aggregate. For GitHub, `reviewed` covers PRs created in the window and reviewed at any time. `agentCoauthored` counts commit messages matching a co-author phrase. Never infer that all GitHub activity involved coding agents.
+   You may cite `connectedTools` counts in `agentic_literacy`. You may name the public executables in `connectedTools.cli` when citing their logged shell calls. Never infer success or service activity from these counts. Report MCP calls as attempts, with reads and writes inferred from action names. Count custom calls only in aggregate. For GitHub, `reviewed` covers PRs created in the window and reviewed at any time. `agentCoauthored` counts commit messages matching a co-author phrase. Never infer that all GitHub activity involved coding agents.
 
    **Hard rules (do not bend):**
    - **No proper names.** No companies, clients, people, products, brands, repositories. Describe each project ONLY by abstract domain and context.

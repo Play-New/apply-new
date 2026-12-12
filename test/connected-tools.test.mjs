@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { exportStream, readExport, mergeMachines } from "../src/machines.mjs";
+import { readCodex } from "../src/adapters/codex.mjs";
 import * as literacy from "../src/agentic-literacy.mjs";
 import { buildPayload } from "../src/submit.mjs";
 import { narrativeInputFor } from "../src/profile-llm.mjs";
@@ -24,15 +25,18 @@ function fixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const logs = join(dir, "logs", "-sprout");
   mkdirSync(logs, { recursive: true });
-  const add = (id, month) => {
+  const add = (id, month, command, flags = {}) => {
     const row = (type, content) => ({
-      type, sessionId: id, cwd: "C:/imaginary/sprout", entrypoint: "cli",
+      type, sessionId: id, cwd: "C:/imaginary/sprout", entrypoint: "cli", ...flags,
       timestamp: month + "-12T23:00:00Z", message: { role: type, content },
     });
+    const calls = command
+      ? [{ type: "tool_use", id: "fake-shell", name: "Bash", input: { command } }]
+      : ["mcp__linear__get_issue", "mcp__vaultworm__send"].map((name, i) =>
+        ({ type: "tool_use", id: "fake" + i, name, input: {} }));
     writeFileSync(join(logs, id + ".jsonl"), [
       row("user", "Check the last change"),
-      row("assistant", ["mcp__linear__get_issue", "mcp__vaultworm__send"].map((name, i) =>
-        ({ type: "tool_use", id: "fake" + i, name, input: {} }))),
+      row("assistant", calls),
     ].map((r) => JSON.stringify(r)).join("\n") + "\n");
   };
   add("sprout", "2023-12");
@@ -242,4 +246,98 @@ test("agentic literacy prose can cite every connected count but cannot ground an
   const g = assessGroundedness({ connectedTools, agenticLiteracy: { narrative: counts.join(" and ") + " and 910" } });
   assert.equal(g.supported, counts.length);
   assert.deepEqual(g.anomalies, [{ where: "agenticLiteracy.narrative", anchor: "910", kind: "number" }]);
+});
+
+const shell = (sessionId, ...commands) => ({
+  ...session(sessionId, []),
+  messages: [{ toolUses: commands.map((cmd) => ({ name: "Bash", cmd })) }],
+});
+
+test("CLI counts use only public executables after assignments and wrappers in each shell segment", () => {
+  const s = shell("fern",
+    'X=1 sudo env Y="two words" timeout 30 /phantom-tools/gh pr list && aws help || gh help; docker ps | kubectl version\nvercel ls',
+    'timeout 5 sudo env MODE=test "Z:\\phantom tools\\supabase.exe" status',
+    "glab; netlify; railway; flyctl; gcloud; az; helm; terraform; wrangler; firebase; heroku; stripe",
+    "git gh; npm run aws; npx vercel; node docker; python kubectl; vaultworm; gh-helper; echo /phantom-tools/gh",
+    'echo "x && gh help" | cat # ; docker ps\ncat <<END\naws help\nEND\nvercel ls',
+    "echo x\\; gh help; timeout gh; env NOT_A_CALL=gh", null, { cmd: "gh" });
+  s.messages[0].toolUses.push({ name: "Read", cmd: "gh" });
+  const usage = literacy.computeAgentUsage({ sessions: [s] });
+  assert.deepEqual(usage.connectedTools.cli, {
+    gh: 2, aws: 1, docker: 1, kubectl: 1, vercel: 2, supabase: 1, glab: 1, netlify: 1, railway: 1,
+    flyctl: 1, gcloud: 1, az: 1, helm: 1, terraform: 1, wrangler: 1, firebase: 1, heroku: 1, stripe: 1,
+  });
+  assert.doesNotMatch(JSON.stringify(usage), leak);
+});
+
+test("CLI counts include Codex exec, shell arrays and command events once", (t) => {
+  const dir = mkdtempSync(fileURLToPath(new URL(".tmp-codex-", import.meta.url)));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const call = (name, args) => ({ type: "response_item", payload: { type: "function_call", name, arguments: JSON.stringify(args) } });
+  const event = (command) => ({ type: "event_msg", payload: { type: "item_completed", item: { type: "CommandExecution", command } } });
+  const log = (id, ...items) => writeFileSync(join(dir, id + ".jsonl"), [
+    { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Check progress" }] } },
+    ...items,
+  ].map((r) => JSON.stringify(r)).join("\n"));
+  log("fern", call("exec_command", { cmd: "gh status" }), event(["gh", "status"]),
+    call("shell_command", { command: "aws help" }), call("shell", { command: ["bash", "-lc", "docker ps"] }));
+  log("bud", event(["/phantom-tools/zsh", "-c", "kubectl version"]), event(["python", "-c", "gh"]),
+    event(["git", "commit", "-m", "example; gh help"]));
+  assert.deepEqual(literacy.computeAgentUsage(readCodex(dir)).connectedTools.cli, { gh: 1, aws: 1, docker: 1, kubectl: 1 });
+});
+
+test("CLI counts survive machine export, including remote-only calls and each synced session once", async () => {
+  const synced = shell("bud", "gh status");
+  const stream = new PassThrough();
+  const remote = readExport(stream);
+  await exportStream({ sessions: [synced, shell("fern", "gh help && aws help")] }, stream);
+  const parsed = mergeMachines({ sessions: [synced, shell("petal", "vercel ls")] }, [await remote]);
+  assert.deepEqual(literacy.computeAgentUsage(parsed).connectedTools.cli, { gh: 2, aws: 1, vercel: 1 });
+});
+
+test("CLI counts in the narrative and payload discard unknown names, paths and malformed counts", () => {
+  const cli = { gh: 4, vaultworm: 3, "/phantom-tools/aws": 1, aws: "2", glab: -1, docker: 1.5,
+    az: Number.MAX_SAFE_INTEGER + 1, helm: { args: "phantom-orbit" }, git: 2, node: 1, npm: 1 };
+  const profile = { schema: "playnew-profile/v1", contact, connectedTools: { ...connectedTools, cli } };
+  for (const result of [buildPayload(profile), narrativeInputFor([], [], profile)]) {
+    assert.deepEqual(result.connectedTools, { ...connectedTools, cli: { gh: 4 } });
+    assert.doesNotMatch(JSON.stringify(result), leak);
+  }
+});
+
+test("CLI claims may grow in the logs but cannot exceed individual fresh counts", () => {
+  const profile = { connectedTools: { cli: { gh: 7, aws: 9 } } };
+  const check = (cli) => assessAgainstLogs(profile, [], { connectedTools: { cli } });
+  assert.deepEqual(check({ gh: 7, aws: 10 }).issues, []);
+  assert.equal(check({ gh: 6, aws: 20 }).excessClaims, 1);
+  assert.equal(check({ gh: 7 }).excessClaims, 1);
+});
+
+test("CLI names and counts ground narrative citations only for observed public tools", () => {
+  const g = assessGroundedness({
+    connectedTools: { cli: { supabase: 43, vercel: 0, prisma: 91 } },
+    agenticLiteracy: { narrative: "43 Supabase calls, 91 Prisma calls and Vercel." },
+  });
+  assert.equal(g.supported, 2);
+  assert.deepEqual(g.anomalies.map((a) => a.anchor).sort(), ["91", "prisma", "vercel"]);
+});
+
+test("CLI counts render alongside MCP for personal sessions and submit rebuilds them without GitHub", (t) => {
+  const f = fixture(t);
+  f.add("sprout", "2023-12", "/phantom-tools/gh status && gh help; vaultworm phantom-orbit");
+  f.add("seed", "2024-02", "aws help", { entrypoint: "sdk-cli" });
+  f.add("leaf", "2024-02", "vercel ls", { isSidechain: true });
+  f.cli(["prepare"]);
+  f.save("narrative.json", f.narrative);
+  f.cli(["finalize"]);
+  f.add("bud", "2024-03", "gh help | docker ps");
+  assert.deepEqual(f.cli(["submit", "--dry-run"]).calls, []);
+  assert.deepEqual(f.json("payload-preview.json").connectedTools.cli, { gh: 3, docker: 1 });
+  for (const file of ["narrative-input.json", "candidate.json"]) {
+    assert.deepEqual(f.json(file).connectedTools.cli, { gh: 2 });
+  }
+  assert.match(f.read("profile.md"), /### Connected tools[^]*MCP linear[^]*CLI gh · 2 calls/);
+  for (const file of ["narrative-input.json", "candidate.json", "profile.md", "payload-preview.json"]) {
+    assert.doesNotMatch(f.read(file), leak);
+  }
 });
